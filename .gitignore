@@ -1,0 +1,13 @@
+node_modules
+.DS_Store
+dist
+dist-ssr
+*.local
+.env
+.env.*
+.firebase
+.tools/
+
+# local screenshots/previews
+preview-*.jpg
+preview-*.png
