@@ -1,43 +1,38 @@
+import { formats as catalogFormats } from '@/services/lpFields'
 import { computed, ref } from 'vue'
 import { fetchAllLps } from '../services/lpsService'
 
-const items = ref([])
-const loading = ref(false)
-const error = ref('')
-const loadedOwnerUid = ref('')
-
 export function useLps() {
-  async function load(force = false, owner = {}) {
-    const ownerUid = owner?.uid || ''
-    if (!ownerUid) {
-      items.value = []
-      loadedOwnerUid.value = ''
-      error.value = ''
-      loading.value = false
-      return
-    }
-    if (loadedOwnerUid.value === ownerUid && !force) return
-    loading.value = true
+  const items = ref([])
+  const loading = ref(false)
+  const error = ref('')
+  let generation = 0
+
+  async function load(owner = {}) {
+    const current = ++generation
+    items.value = []
     error.value = ''
+    loading.value = !!owner.uid
+    if (!owner.uid) return
     try {
-      items.value = await fetchAllLps({ uid: ownerUid, email: owner.email || '' })
-      loadedOwnerUid.value = ownerUid
+      const result = await fetchAllLps(owner)
+      if (current === generation) items.value = result
     } catch (e) {
+      if (current !== generation) return
       console.error(e)
       const msg = (e?.code === 'permission-denied' || e?.code === 'firestore/permission-denied' || (e?.message||'').toLowerCase().includes('missing or insufficient permissions'))
         ? 'No tienes permisos para leer la colección de esta cuenta (reglas de Firestore).'
         : 'No se pudo cargar la colección. Verifica la conexión o los permisos de lectura.'
       error.value = msg
       items.value = []
-      loadedOwnerUid.value = ''
     } finally {
-      loading.value = false
+      if (current === generation) loading.value = false
     }
   }
 
   const formats = computed(() => {
     // Formatos unificados (el usuario normaliza la BD a estos 3)
-    const base = ['Vinilo Long Play', 'Cassette', 'CD']
+    const base = catalogFormats
     const present = new Set(items.value.map(i => i.format).filter(Boolean))
     const out = base.filter(f => present.has(f))
     // Si aún quedan valores sin normalizar mientras se corrige la BD, los mostramos al final

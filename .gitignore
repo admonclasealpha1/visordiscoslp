@@ -11,3 +11,6 @@ dist-ssr
 # local screenshots/previews
 preview-*.jpg
 preview-*.png
+
+*.log
+*.zip

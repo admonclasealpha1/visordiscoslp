@@ -147,11 +147,13 @@ function onTouchEnd(){ if (touchDeltaY > 90) closeWithAnimation(); touchStartY=0
           <div style="min-width:0;">
             <div class="d-flex align-items-center gap-2 flex-wrap mb-1">
               <div class="text-uppercase small" style="color: var(--brass); letter-spacing:.08em;">{{ item.format || 'Disco' }}</div>
+              <span v-if="item.locationColor" :style="{backgroundColor: item.locationColor}" :title="item.locationColor" style="width: 1rem; height: 1rem; display: inline-block; border: 1px solid currentColor; border-radius: 50%"></span>
               <span class="small px-2 py-1 rounded" :style="codeStyle" style="font-family: ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing:.04em;">{{ item.code || 'SIN CÓDIGO' }}</span>
             </div>
             <h2 class="h4 mb-1 text-truncate" style="font-family: 'Palatino Linotype', Georgia, serif; color: var(--paper);">{{ item.title }}</h2>
             <div style="color: var(--muted);" class="text-truncate">{{ item.artist }}</div>
           </div>
+          <router-link v-if="user" class="btn btn-outline-brass btn-sm" :to="{ name: 'lp-edit', params: { id: item.id } }">Editar</router-link>
           <button class="btn btn-outline-brass btn-sm" @click="closeWithAnimation" aria-label="Cerrar"><i class="bi bi-x-lg"></i></button>
         </div>
 

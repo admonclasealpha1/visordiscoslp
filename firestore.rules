@@ -1,0 +1,70 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function isSelf(uid) {
+      return signedIn() && request.auth.uid == uid;
+    }
+
+    function canReadLp(uid, lpId) {
+      return isSelf(uid) ||
+        (signedIn() &&
+          request.auth.uid in get(/databases/$(database)/documents/users/$(uid)/lps/$(lpId)).data.sharedWithUids);
+    }
+
+    function canUpdateLp(uid, lpId) {
+      return isSelf(uid) ||
+        (signedIn() &&
+          request.auth.uid in resource.data.sharedWithUids);
+    }
+
+    match /users/{uid} {
+      allow read, write: if isSelf(uid);
+
+      match /lps/{lpId} {
+        allow read: if canReadLp(uid, lpId);
+        allow create: if isSelf(uid);
+        allow update: if canUpdateLp(uid, lpId);
+        allow delete: if isSelf(uid);
+      }
+
+      match /collections/{collectionId} {
+        allow read, write: if isSelf(uid);
+      }
+
+      match /shared_library/{shareId} {
+        allow read, write: if isSelf(uid);
+      }
+    }
+
+    match /lp_share_invites/{inviteId} {
+      allow read: if signedIn() &&
+        (request.auth.uid == resource.data.ownerUid || request.auth.uid == resource.data.targetUid);
+      allow create: if false;
+      allow update: if signedIn() &&
+        (request.auth.uid == resource.data.ownerUid || request.auth.uid == resource.data.targetUid);
+      allow delete: if false;
+    }
+
+    match /lp_search_index/{docId} {
+      allow read: if signedIn() && request.auth.uid == resource.data.ownerUid;
+      allow write: if false;
+    }
+
+    match /lps/{docId} {
+      allow read: if true;   // o if request.auth != null;
+      allow write: if false;
+    }
+match /lp_plays/{playId} {
+  allow read: if true;
+  allow create: if request.auth != null
+    && request.resource.data.playedByUid == request.auth.uid
+    && request.resource.data.playedByEmail == request.auth.token.email;
+  allow update, delete: if false;
+}
+  }
+}

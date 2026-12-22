@@ -1,28 +1,9 @@
-import { ref } from 'vue'
-import { onAuthStateChanged, signInWithEmailAndPassword, signOut } from 'firebase/auth'
-import { auth } from '../services/firebase'
-
-const user = ref(null)
-const authReady = ref(false)
-let initialized = false
+import { computed } from 'vue'
+import { storeToRefs } from 'pinia'
+import { useAuthStore } from '@/stores/auth'
 
 export function useAuth() {
-  if (!initialized) {
-    initialized = true
-    onAuthStateChanged(auth, (u) => {
-      user.value = u
-      authReady.value = true
-    })
-  }
-
-  async function login(email, password) {
-    const cred = await signInWithEmailAndPassword(auth, email, password)
-    return cred.user
-  }
-
-  async function logout() {
-    await signOut(auth)
-  }
-
-  return { user, authReady, login, logout }
+  const store = useAuthStore()
+  const { user, initializing } = storeToRefs(store)
+  return { user, authReady: computed(() => !initializing.value), login: store.signIn, logout: store.logout }
 }

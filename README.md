@@ -1,93 +1,41 @@
-# Visor de Discos LP (Fase 1 iniciada)
+# DiscoLP · Estantería 3D y gestión
 
-Aplicación web (Vue 3 + Vite + Bootstrap 5 + Firebase) para visualizar una colección personal de discos (LP/CD/Cassette) en modo **solo lectura**, usando la base de datos Firebase existente.
+Una aplicación Vue con un solo inicio de sesión, un catálogo y dos formas de navegarlo.
 
-## Estado actual (Fase 1)
+- En `/` se abre la estantería. **Gestionar** abre el panel y **Editar** abre la ficha del disco seleccionado.
+- En `/gestion` están el resumen y las invitaciones. **Estantería 3D** permite volver al visor.
+- En `/lps`, `/lp/nuevo` y `/lp/:id` se consulta, crea y edita el catálogo.
+- En `/buscar` y `/reconocer` se usan los servicios de búsqueda y reconocimiento.
 
-Implementado en este arranque:
-- Proyecto base Vue 3 + Vite + Bootstrap 5.
-- Configuración Firebase con el proyecto real `studio-6110930222-10c6c`.
-- Lectura de catálogo desde la colección existente `lps` (**sin escrituras**).
-- Vista principal tipo estante 3D (lomos digitales) con filtros por formato/género/artista y búsqueda.
-- Detalle de álbum con portada y campos del catálogo.
-- Login admin por correo/contraseña (Firebase Auth).
-- **Contador de reproducciones persistente**: única escritura permitida, en colección separada `lp_plays`.
+## Datos
 
-> Importante: esta app no crea/edita/elimina documentos de `lps`. Solo lee `lps` y escribe en `lp_plays`.
+Las dos interfaces consultan `fetchAccessibleLps` en `src/stores/lp.js`. La ficha original permanece en
+`users/{uid}/lps/{lpId}`. Los accesos compartidos usan `shared_library` y conservan los identificadores
+`shared__{ownerUid}__{lpId}`. Se mantiene el historial del visor en `lp_plays` por identificador.
+El servicio de la estantería adapta cada registro para la galería. Al volver a la estantería se consulta el catálogo actualizado.
 
-## Requisitos
+## Desarrollo y publicación
 
-- Node.js 18+ (recomendado 20+)
-- npm
+Con Node 22 y npm, ejecutar `npm ci` y `npm run dev`. El cliente se conecta al proyecto Firebase configurado en
+`src/services/firebase.js`. Usar una cuenta de prueba para ensayar escrituras.
+La clave de OpenAI corresponde exclusivamente al servidor.
 
-## Instalación
+Para actualizar la web, desde la raíz del repositorio:
 
-```bash
-npm install
-npm run dev
-```
-
-Build de producción:
-
-```bash
+```sh
 npm run build
-npm run preview
+firebase deploy --only hosting --project studio-6110930222-10c6c
 ```
 
-## Estructura
+El destino es https://visordiscoslp.web.app. El sitio anterior permanece independiente como respaldo.
+Para revertir la web, restaurar la versión anterior en el historial de Firebase Hosting.
 
-- `src/services/firebase.js` — inicialización Firebase.
-- `src/services/lpsService.js` — lectura de `lps` (read-only) y normalización de campos.
-- `src/services/playCountService.js` — contador de reproducciones (escribe solo en `lp_plays`).
-- `src/composables/` — estado de auth y carga de discos.
-- `src/components/AlbumSpine.vue` — lomo digital 3D.
-- `src/components/AlbumDetail.vue` — detalle + contador.
-- `src/views/ShelfView.vue` — estante, filtros y login admin.
+Las funciones de Node 24 en `functions/` y las reglas de Firestore se mantienen por separado del despliegue web.
+Revisar sus cambios antes de publicarlos. Las reglas actuales permiten lectura pública del historial
+de reproducciones. La aplicación comparte los permisos de la cuenta en ambas vistas.
 
-## Modelo de datos usado (lectura desde `lps`)
+## Verificación
 
-Campos mapeados (según estructura observada): `album`, `artist`, `genre`, `subgenre`, `format`, `rpm`, `year`, `country`, `label`, `catalogNumber`, `barcode`, `matrixRunout`, `edition`, `vinylColor`, `weight`, `coverState`, `recordState`, `locationCode`, `collectionName`, `notes`, `informationSource`, `coverFrontUrl`, `coverBackUrl`, `sideAUrl`, `sideBUrl`, `innerSleeveUrl`, `extraImages`, `tracks`, etc.
-
-## Contador de reproducciones (`lp_plays`)
-
-Cada reproducción registra un documento en `lp_plays` con:
-- `lpId`, `album`, `artist`, `locationCode`
-- `playedByUid`, `playedByEmail`
-- `playedAt` (serverTimestamp)
-
-Esto permite conteo persistente sin modificar documentos de `lps`.
-
-## Reglas Firestore recomendadas (ajustar en consola Firebase)
-
-> No despliegues reglas sin revisarlas. Ejemplo de intención:
-
-```txt
-rules_version = '2';
-service cloud.firestore {
-  match /databases/{database}/documents {
-    // Catálogo: solo lectura
-    match /lps/{docId} {
-      allow read: if true;
-      allow write: if false;
-    }
-
-    // Reproducciones: lectura pública (conteo) y creación solo admin autenticado
-    match /lp_plays/{playId} {
-      allow read: if true;
-      allow create: if request.auth != null
-        && request.auth.token.email == "musicasergio22@gmail.com";
-      allow update, delete: if false;
-    }
-  }
-}
-```
-
-Ajusta el correo admin si cambia. Si las reglas actuales no permiten estas operaciones, el contador no podrá guardarse.
-
-## Pendientes siguientes (Fase 2+)
-
-- Pulir interacción de **pinch** (lomo -> portada) como transición dedicada.
-- Mejorar rendimiento 3D para móvil (virtualización/carga por lotes).
-- Mejorar normalización de formatos/géneros inconsistentes.
-- Configurar despliegue en Firebase Hosting.
-- Confirmar reglas Firestore para `lp_plays` en el proyecto real.
+Comprobar la redirección a inicio de sesión desde una ruta privada, abrir un disco propio y otro compartido,
+editar un registro de prueba, volver al visor y verificar el mismo ID, sus fotografías y el contador.
+Cerrar sesión y confirmar que el catálogo anterior deja de estar visible.

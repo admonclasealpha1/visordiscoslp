@@ -1,12 +1,23 @@
-import { createApp } from 'vue'
+import { useLpStore } from './stores/lp'
+import { useCollectionStore } from './stores/collections'
+import { useShareStore } from './stores/share'
+import { createApp, watch } from 'vue'
+import { createPinia } from 'pinia'
 import App from './App.vue'
 import router from './router'
-import 'bootstrap/dist/css/bootstrap.min.css'
-import 'bootstrap-icons/font/bootstrap-icons.css'
-import 'bootstrap/dist/js/bootstrap.bundle.min.js'
-import './assets/main.css'
+import { useAuthStore } from './stores/auth'
 
-const savedTheme = localStorage.getItem('vinyl-theme') || 'dark'
-document.documentElement.dataset.theme = savedTheme
-
-createApp(App).use(router).mount('#app')
+const app = createApp(App)
+const pinia = createPinia()
+app.use(pinia)
+const session = useAuthStore(pinia)
+watch(() => session.user?.uid, (uid, previous) => {
+  if (!previous || previous === uid) return
+  for (const store of [useLpStore, useCollectionStore, useShareStore]) store(pinia).$reset()
+  sessionStorage.removeItem('semanticSearchViewState:v1')
+  sessionStorage.removeItem('homeViewSearchState:v1')
+  if (router.currentRoute.value.meta.requiresAuth) router.replace('/')
+})
+session.init()
+app.use(router)
+app.mount('#app')

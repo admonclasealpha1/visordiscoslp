@@ -8,7 +8,7 @@ import {
 } from 'firebase/firestore'
 import { db, auth } from './firebase'
 
-// IMPORTANT: this is the ONLY collection this app writes to.
+// IMPORTANT: this is the ONLY collection the shelf writes to.
 const PLAYS_COLLECTION = 'lp_plays'
 
 export async function getPlayCount(lpId) {

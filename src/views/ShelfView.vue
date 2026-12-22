@@ -35,10 +35,10 @@ function toggleTheme() {
   applyTheme(theme.value === 'dark' ? 'light' : 'dark')
 }
 
-function loadActive(force = false) {
+function loadActive() {
   const o = activeOwner.value
-  if (!o) return load(false, {})
-  return load(force, { uid: o.uid, email: o.email })
+  if (!o) return load()
+  return load({ uid: o.uid, email: o.email })
 }
 
 onMounted(() => {
@@ -50,9 +50,9 @@ watch(() => user.value?.uid, (uid) => {
   selected.value = null
   clearFilters()
   if (uid) {
-    loadActive(true)
+    loadActive()
   } else {
-    items.value = []
+    loadActive()
   }
 })
 
@@ -119,9 +119,10 @@ async function doLogout() {
         <div class="d-flex align-items-center justify-content-between gap-2">
           <div class="brand-mark">
             Mi Colección
-            <small>Tu colección de discos en formato vinilo</small>
+            <small>Vinilos, cassettes y CD</small>
           </div>
           <div class="d-flex align-items-center gap-2">
+            <router-link class="btn btn-outline-brass btn-sm" :to="user ? '/gestion' : '/login'">Gestionar</router-link>
             <span class="status-pill d-none d-sm-inline-flex" v-if="user">
               <i class="bi bi-vinyl"></i> {{ stats.shown }} / {{ stats.total }}
             </span>
@@ -227,7 +228,7 @@ async function doLogout() {
           <div v-else-if="error" class="empty-state">
             <i class="bi bi-exclamation-triangle"></i>
             <p class="mb-2">{{ error }}</p>
-            <button class="btn btn-outline-brass btn-sm" @click="loadActive(true)">Reintentar</button>
+            <button class="btn btn-outline-brass btn-sm" @click="loadActive()">Reintentar</button>
           </div>
 
           <div v-else-if="!filtered.length" class="empty-state">
@@ -243,7 +244,7 @@ async function doLogout() {
         </section>
 
         <p class="small mt-3 mb-0" style="color: var(--muted);">
-          Viendo tu colección (<code style="color: var(--brass);">users/{{ user.uid }}/lps</code>). Catálogo en solo lectura; solo el contador de reproducciones se guarda en una colección separada.
+          Selecciona un disco para editar su ficha o registrar una reproducción. En Gestionar puedes agregar discos y organizar colecciones.
         </p>
       </template>
     </main>
