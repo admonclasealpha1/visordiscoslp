@@ -1,0 +1,6 @@
+<plist version="1.0"><dict>
+<key>CFBundleIdentifier</key><string>app.discolp.lab</string>
+<key>CFBundleName</key><string>DiscoLP Lab</string>
+<key>CFBundleExecutable</key><string>scan</string>
+<key>NSBluetoothAlwaysUsageDescription</key><string>Buscar el JBL GO 4 y el Sound Burger para probar DiscoLP.</string>
+</dict></plist>

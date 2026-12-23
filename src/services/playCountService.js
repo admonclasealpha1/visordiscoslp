@@ -13,7 +13,9 @@ const PLAYS_COLLECTION = 'lp_plays'
 
 export async function getPlayCount(lpId) {
   const ref = collection(db, PLAYS_COLLECTION)
-  const q = query(ref, where('lpId', '==', lpId))
+  const uid = auth.currentUser?.uid
+  if (!uid) throw new Error('Debes iniciar sesión para consultar tus reproducciones.')
+  const q = query(ref, where('playedByUid', '==', uid), where('lpId', '==', lpId))
   const snap = await getCountFromServer(q)
   return snap.data().count || 0
 }
@@ -27,13 +29,7 @@ export async function registerPlay(lp) {
   const ref = collection(db, PLAYS_COLLECTION)
   await addDoc(ref, {
     lpId: lp.id,
-    album: lp.title || '',
-    artist: lp.artist || '',
-    locationCode: lp.locationCode || lp.code || '',
-    ownerUid: lp.ownerUid || '',
-    ownerEmail: lp.ownerEmail || '',
     playedByUid: user.uid,
-    playedByEmail: user.email || '',
     playedAt: serverTimestamp()
   })
 }

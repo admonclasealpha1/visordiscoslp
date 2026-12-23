@@ -6,6 +6,7 @@ const router = createRouter({
   history: createWebHistory(),
   routes: [
     { path: '/', name: 'shelf', component: () => import('../views/ShelfView.vue') },
+    { path: '/bluetooth', name: 'bluetooth', component: () => import('../views/BluetoothLab.vue') },
     { path: '/login', name: 'login', component: () => import('../views/LoginView.vue') },
     {
       path: '/gestion',
@@ -17,6 +18,7 @@ const router = createRouter({
         { path: '/lp/nuevo', name: 'lp-new', component: () => import('../views/LpEditView.vue') },
         { path: '/lp/:id', name: 'lp-edit', component: () => import('../views/LpEditView.vue') },
         { path: '/reconocer', name: 'recognize', component: () => import('../views/RecognizeView.vue') },
+        { path: '/escuchar/:id', name: 'listen', component: () => import('../views/ListenView.vue') },
         { path: '/buscar', name: 'semantic-search', component: () => import('../views/SemanticSearchView.vue') },
       ],
     },

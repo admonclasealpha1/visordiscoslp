@@ -194,6 +194,9 @@ function onTouchEnd(){ if (touchDeltaY > 90) closeWithAnimation(); touchStartY=0
                   <span v-else>Reproducido</span>
                 </button>
               </div>
+              <router-link v-if="user" class="btn btn-outline-brass mt-2 w-100" :to="{ name: 'listen', params: { id: item.id } }">
+                <i class="bi bi-mic"></i> Escuchar y grabar
+              </router-link>
               <div class="small mt-2 album-play-hint" style="color: var(--muted);">
                 <span v-if="!user">Inicia sesión para registrar reproducciones. (Público: solo lectura)</span>
                 <span v-else>Se guardará en una colección separada de reproducciones.</span>

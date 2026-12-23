@@ -59,12 +59,16 @@ service cloud.firestore {
       allow read: if true;   // o if request.auth != null;
       allow write: if false;
     }
-match /lp_plays/{playId} {
-  allow read: if true;
-  allow create: if request.auth != null
-    && request.resource.data.playedByUid == request.auth.uid
-    && request.resource.data.playedByEmail == request.auth.token.email;
-  allow update, delete: if false;
-}
+
+    match /lp_plays/{playId} {
+      allow read: if signedIn() && resource.data.playedByUid == request.auth.uid;
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['lpId', 'playedByUid', 'playedAt'])
+        && request.resource.data.playedByUid == request.auth.uid
+        && request.resource.data.lpId is string
+        && request.resource.data.lpId.size() > 0
+        && request.resource.data.playedAt == request.time;
+      allow update, delete: if false;
+    }
   }
 }

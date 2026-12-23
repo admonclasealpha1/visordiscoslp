@@ -31,11 +31,23 @@ El destino es https://visordiscoslp.web.app. El sitio anterior permanece indepen
 Para revertir la web, restaurar la versión anterior en el historial de Firebase Hosting.
 
 Las funciones de Node 24 en `functions/` y las reglas de Firestore se mantienen por separado del despliegue web.
-Revisar sus cambios antes de publicarlos. Las reglas actuales permiten lectura pública del historial
-de reproducciones. La aplicación comparte los permisos de la cuenta en ambas vistas.
+Revisar sus cambios antes de publicarlos. La consulta de reproducciones debe filtrar por playedByUid con el UID de la sesión.
+Los eventos nuevos guardan solo lpId, playedByUid y playedAt. La aplicación comparte los permisos de la cuenta en ambas vistas.
 
 ## Verificación
 
 Comprobar la redirección a inicio de sesión desde una ruta privada, abrir un disco propio y otro compartido,
 editar un registro de prueba, volver al visor y verificar el mismo ID, sus fotografías y el contador.
 Cerrar sesión y confirmar que el catálogo anterior deja de estar visible.
+
+## Escuchar y grabar
+
+Desde la ficha 3D o el listado, abrir **Escuchar y grabar** en HTTPS o localhost. Mantener la página abierta y el equipo desbloqueado. El tocadiscos sigue emparejado al parlante. El navegador graba la entrada de audio predeterminada, habitualmente el micrófono, con ruido ambiental. No recibe directamente la señal Bluetooth ni controla el parlante.
+
+La grabación permanece en memoria hasta descargarla. Detener antes de navegar y descargar audio y ficha JSON por separado. El formato depende del navegador. Para una prueba larga, comprobar primero que el dispositivo conserva la captura con la pantalla activa.
+
+El reconocimiento opcional envía a [AudD](https://docs.audd.io/) muestras de diez segundos una vez por minuto. El token de prueba tiene cuota limitada. La clave personal opcional solo se usa en la página y se envía al proveedor. No incluir claves en Git. La ficha local conserva las detecciones y el ID de DiscoLP. No modifica los títulos guardados ni separa archivos automáticamente. Los tiempos corresponden a la toma de muestras.
+
+Si se autoriza el contador, la primera coincidencia única de título y artista con una pista del LP seleccionado registra una reproducción en lp_plays. El contador es personal, también en discos compartidos. El botón manual sigue siendo independiente.
+
+Pruebas locales con `node --test tests/listening.test.js` y `npm run build`.

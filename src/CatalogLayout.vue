@@ -44,6 +44,7 @@ const handleNavClick = () => {
       </button>
       <div class="links" :class="{ open: mobileMenuOpen, mobile: isMobile }" @click="handleNavClick">
         <router-link to="/">Estantería 3D</router-link>
+        <router-link to="/bluetooth" exact-active-class="active">Laboratorio Bluetooth</router-link>
         <router-link to="/gestion" exact-active-class="active">Dashboard</router-link>
         <router-link to="/lps" exact-active-class="active">LPs disponibles</router-link>
         <router-link to="/lp/nuevo" exact-active-class="active">Agregar LP</router-link>

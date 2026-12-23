@@ -650,6 +650,7 @@ watch(searchMode, async (mode) => {
             <span v-if="lp.isShared" class="tag">Compartido</span>
             <span v-if="lp.locationCode" class="tag tag--location">Ubicación: {{ lp.locationCode }}</span>
           </div>
+          <router-link :to="{ name: 'listen', params: { id: lp.id } }">Escuchar y grabar</router-link>
           <button class="ghost" type="button" @click="goToEdit(lp.id)">Editar</button>
         </header>
 
