@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 460 284" fill="#171b24">
+  <title>DiscoLP</title>
+  <defs>
+    <clipPath id="cover"><rect width="248" height="248" rx="6"/></clipPath>
+  </defs>
+  <!-- Vinyl and grooves -->
+  <g transform="translate(332 142)" stroke="#171b24">
+    <circle r="124" fill="#fffaf0" stroke="#fffaf0" stroke-width="5"/>
+    <circle r="120" fill="none" stroke-width="8"/>
+    <g fill="none" stroke-width="2.4">
+      <circle r="110"/><circle r="103"/><circle r="96"/>
+      <circle r="89"/><circle r="82"/><circle r="75"/>
+      <circle r="68"/><circle r="61"/>
+    </g>
+    <circle r="52" fill="#ed302b" stroke-width="6"/>
+    <circle r="11" fill="#fffaf0" stroke-width="6"/>
+  </g>
+  <g transform="translate(18 18) rotate(-6 124 124)">
+    <g clip-path="url(#cover)">
+      <rect width="248" height="248" fill="#fffaf0"/>
+      <!-- DiscoLP lettering -->
+      <g transform="translate(15 32) scale(1.03 1.2)" fill-rule="evenodd">
+        <path d="M0 0h16C44 0 44 42 16 42H0zm11 10v22h5c13 0 13-22 0-22z"/>
+        <path d="M38 12h10v30H38z"/><circle cx="43" cy="5" r="5.4"/>
+        <path d="M77 20l-9 1c-1-4-8-4-8-1 0 4 18 1 18 12 0 14-26 14-28 1l10-1c1 5 9 5 9 1 0-4-18-1-18-12 0-13 25-14 26-1z"/>
+        <path d="M110 23l-10 1c-2-7-11-6-11 3s9 10 11 3l10 1c-4 18-31 15-31-4s27-22 31-4z"/>
+        <path d="M127 11a16 16 0 1 1 0 32 16 16 0 1 1 0-32m0 9a6 7 0 1 0 0 14 6 7 0 1 0 0-14"/>
+        <path fill="#e52b26" d="M146 0h11v32h17v10h-28zm31 0h18c22 0 22 30 0 30h-7v12h-11zm11 9v12h6c8 0 8-12 0-12z"/>
+      </g>
+      <circle cx="179" cy="151" r="46" fill="#ed302b"/>
+      <circle cx="26" cy="279" r="164"/>
+      <g fill="none" stroke="#fffaf0" stroke-width="5">
+        <circle cx="26" cy="279" r="151"/><circle cx="26" cy="279" r="137"/>
+        <circle cx="26" cy="279" r="123"/><circle cx="26" cy="279" r="109"/>
+        <circle cx="26" cy="279" r="95"/><circle cx="26" cy="279" r="81"/>
+      </g>
+    </g>
+    <rect width="248" height="248" rx="6" fill="none" stroke="#171b24" stroke-width="6"/>
+  </g>
+</svg>

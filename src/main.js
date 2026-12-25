@@ -16,7 +16,7 @@ watch(() => session.user?.uid, (uid, previous) => {
   for (const store of [useLpStore, useCollectionStore, useShareStore]) store(pinia).$reset()
   sessionStorage.removeItem('semanticSearchViewState:v1')
   sessionStorage.removeItem('homeViewSearchState:v1')
-  if (router.currentRoute.value.meta.requiresAuth) router.replace('/')
+  if (router.currentRoute.value.meta.requiresAuth) router.replace({ name: 'login' })
 })
 session.init()
 app.use(router)

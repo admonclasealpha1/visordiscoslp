@@ -206,7 +206,6 @@ const runRecognition = async () => {
   <main class="page">
     <header class="page__header">
       <div>
-        <p class="eyebrow">Reconocimiento asistido</p>
         <h1>Buscar un LP con IA</h1>
         <p class="muted">Sube fotos de carátula y label; la IA extrae metadatos y busca coincidencias.</p>
       </div>
@@ -307,7 +306,7 @@ const runRecognition = async () => {
 .page {
   max-width: 960px;
   margin: 0 auto;
-  padding: 2rem 1.25rem 3rem;
+  padding: var(--heading-space) 1.25rem 3rem;
 }
 .page__header {
   margin-bottom: 1rem;

@@ -484,7 +484,6 @@ watch(searchMode, async (mode) => {
   <main class="page">
     <header class="page__header">
       <div class="header__intro">
-        <p class="eyebrow">Colección en Firestore / colección lps</p>
         <h1>LPs disponibles</h1>
         <p class="muted">Consulta tu catálogo y revisa los tracks guardados en Firebase.</p>
         <div class="header__actions">
@@ -870,7 +869,7 @@ watch(searchMode, async (mode) => {
 .page {
   max-width: 1080px;
   margin: 0 auto;
-  padding: 3rem 1.5rem 4rem;
+  padding: var(--heading-space) 1.5rem 4rem;
 }
 .page__header {
   display: grid;

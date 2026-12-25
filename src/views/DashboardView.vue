@@ -44,7 +44,6 @@ const rejectInvite = async (inviteId) => {
   <main class="page">
     <header class="page__header">
       <div>
-        <p class="eyebrow">Dashboard</p>
         <h1>Resumen de la colección</h1>
         <p class="muted">Totales, carátulas y distribución por formato, país y sello.</p>
       </div>
@@ -109,7 +108,7 @@ const rejectInvite = async (inviteId) => {
 .page {
   max-width: 1080px;
   margin: 0 auto;
-  padding: 2rem 1.25rem 3rem;
+  padding: var(--heading-space) 1.25rem 3rem;
 }
 .page__header {
   margin-bottom: 1rem;

@@ -5,14 +5,15 @@ import { auth } from '@/services/firebase'
 const router = createRouter({
   history: createWebHistory(),
   routes: [
-    { path: '/', name: 'shelf', component: () => import('../views/ShelfView.vue') },
-    { path: '/bluetooth', name: 'bluetooth', component: () => import('../views/BluetoothLab.vue') },
+    { path: '/', redirect: { name: 'shelf' } },
     { path: '/login', name: 'login', component: () => import('../views/LoginView.vue') },
     {
       path: '/gestion',
       component: () => import('../CatalogLayout.vue'),
       meta: { requiresAuth: true },
       children: [
+        { path: '/bluetooth', name: 'bluetooth', meta: { requiresAuth: false }, component: () => import('../views/BluetoothLab.vue') },
+        { path: '/estanteria', name: 'shelf', component: () => import('../views/ShelfView.vue') },
         { path: '', name: 'dashboard', component: () => import('../views/DashboardView.vue') },
         { path: '/lps', name: 'lps', component: () => import('../views/HomeView.vue') },
         { path: '/lp/nuevo', name: 'lp-new', component: () => import('../views/LpEditView.vue') },
@@ -28,8 +29,9 @@ const router = createRouter({
 })
 
 router.beforeEach(async to => {
-  if (!to.meta.requiresAuth) return
+  if (!to.meta.requiresAuth && to.name !== 'login') return
   await auth.authStateReady()
+  if (to.name === 'login') return auth.currentUser ? { name: 'shelf' } : true
   if (!auth.currentUser) return { name: 'login' }
   await useAuthStore().prepareProfile()
 })

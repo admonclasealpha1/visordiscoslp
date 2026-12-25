@@ -3,6 +3,23 @@ import { ref, onMounted, onBeforeUnmount } from 'vue'
 import { useAuthStore } from '@/stores/auth'
 import { useRouter } from 'vue-router'
 
+import dashboard from 'bootstrap-icons/icons/speedometer2.svg'
+import records from 'bootstrap-icons/icons/vinyl.svg'
+import shelf from 'bootstrap-icons/icons/bookshelf.svg'
+import add from 'bootstrap-icons/icons/plus-circle.svg'
+import bluetooth from 'bootstrap-icons/icons/bluetooth.svg'
+import search from 'bootstrap-icons/icons/search.svg'
+import exit from 'bootstrap-icons/icons/box-arrow-right.svg'
+
+const links = [
+  { to: '/gestion', label: 'Dashboard', icon: dashboard },
+  { to: '/lps', label: 'LPs disponibles', icon: records },
+  { to: '/estanteria', label: 'Estantería 3D', icon: shelf },
+  { to: '/lp/nuevo', label: 'Agregar LP', icon: add },
+  { to: '/bluetooth', label: 'Laboratorio Bluetooth', icon: bluetooth },
+  { to: '/buscar', label: 'Búsqueda semántica', icon: search },
+]
+
 const mobileMenuOpen = ref(false)
 const isMobile = ref(false)
 const authStore = useAuthStore()
@@ -27,7 +44,7 @@ const toggleMenu = () => {
 
 const logout = async () => {
   await authStore.logout()
-  router.replace('/')
+  router.replace({ name: 'login' })
 }
 
 const handleNavClick = () => {
@@ -37,20 +54,24 @@ const handleNavClick = () => {
 
 <template>
   <div class="shell">
-    <nav class="topnav" v-if="authStore.user">
-      <router-link to="/" class="brand">DiscoLP</router-link>
-      <button class="menu-toggle" type="button" @click="toggleMenu" v-if="isMobile">
+    <nav class="topnav" aria-label="Principal" v-if="authStore.user || $route.name === 'bluetooth'">
+      <router-link to="/estanteria" class="brand" @click="handleNavClick">
+        <img src="/discolp.svg" alt="DiscoLP" width="84" height="52" />
+      </router-link>
+      <router-link v-if="!authStore.user" class="sign-in" to="/login">Iniciar sesión</router-link>
+      <button class="menu-toggle" type="button" aria-label="Menú principal" :aria-expanded="mobileMenuOpen" aria-controls="main-links" @click="toggleMenu" v-if="authStore.user && isMobile">
         ☰
       </button>
-      <div class="links" :class="{ open: mobileMenuOpen, mobile: isMobile }" @click="handleNavClick">
-        <router-link to="/">Estantería 3D</router-link>
-        <router-link to="/bluetooth" exact-active-class="active">Laboratorio Bluetooth</router-link>
-        <router-link to="/gestion" exact-active-class="active">Dashboard</router-link>
-        <router-link to="/lps" exact-active-class="active">LPs disponibles</router-link>
-        <router-link to="/lp/nuevo" exact-active-class="active">Agregar LP</router-link>
-        <router-link to="/buscar" exact-active-class="active">Búsqueda semántica</router-link>
-        <span class="user" v-if="authStore.user">{{ authStore.user.email }}</span>
-        <button class="ghost" type="button" v-if="authStore.user" @click="logout">Salir</button>
+      <div v-if="authStore.user" id="main-links" class="links" :class="{ open: mobileMenuOpen }" @click="handleNavClick">
+        <router-link v-for="link in links" :key="link.to" :to="link.to" class="access"
+          exact-active-class="active" :aria-label="link.label">
+          <span class="symbol" aria-hidden="true" :style="{ '--icon': `url('${link.icon}')` }"></span>
+          <span class="caption">{{ link.label }}</span>
+        </router-link>
+        <button class="access logout" type="button" aria-label="Salir" @click="logout">
+          <span class="symbol" aria-hidden="true" :style="{ '--icon': `url('${exit}')` }"></span>
+          <span class="caption">Salir</span>
+        </button>
       </div>
     </nav>
     <slot><router-view :key="$route.path" /></slot>
@@ -73,48 +94,88 @@ const handleNavClick = () => {
   border-bottom: 1px solid var(--panel-border, #e5e7eb);
   backdrop-filter: blur(8px);
 }
+.sign-in {
+  margin-left: auto;
+  color: var(--brass, #0369a1);
+  font-weight: 600;
+}
 .brand {
-  font-weight: 800;
-  color: var(--paper, #0f172a);
+  flex: none;
+}
+.brand img {
+  display: block;
 }
 .links {
   display: flex;
-  gap: 0.85rem;
-  flex-wrap: wrap;
+  flex: 1;
+  align-items: center;
+  gap: .5rem;
 }
-:global([data-theme="dark"] .topnav .ghost) {
+.access, .menu-toggle {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: 10px;
   background: transparent;
-  border: 1px solid var(--blue-border);
-  border-radius: 8px;
-  color: var(--brass);
-  cursor: pointer;
-  padding: .35rem .6rem;
-}
-.links.mobile {
-  display: none;
-}
-.links.mobile.open {
-  display: grid;
-  grid-template-columns: 1fr;
-  width: 100%;
-  padding: 0.5rem 0;
-}
-.menu-toggle {
-  border: 1px solid var(--panel-border, #e5e7eb);
-  background: var(--panel-bg, #fff);
-  border-radius: 8px;
-  padding: 0.4rem 0.6rem;
-  cursor: pointer;
-}
-.links a {
   color: var(--paper, #0f172a);
-  padding: 0.35rem 0.6rem;
-  border-radius: 8px;
-  font-weight: 600;
+  cursor: pointer;
+  font: inherit;
+  text-decoration: none;
 }
-.links a.active {
-  background: var(--action-bg, #0ea5e9);
-  color: #fff;
+.symbol {
+  width: 22px;
+  height: 22px;
+  background: currentColor;
+  -webkit-mask: var(--icon) center / contain no-repeat;
+  mask: var(--icon) center / contain no-repeat;
+}
+.logout {
+  margin-left: auto;
+  color: var(--danger, #b91c1c);
+}
+.access:hover, .menu-toggle {
+  background: var(--tint, #f0f9ff);
+}
+.logout:hover {
+  background: var(--danger-bg, #fff5f5);
+}
+.access.active {
+  background: var(--action-bg, #0369a1);
+  color: white;
+}
+.access:focus-visible {
+  outline: 2px solid var(--brass, #0369a1);
+  outline-offset: 2px;
+}
+@media (min-width: 769px) {
+  .caption {
+    position: absolute;
+    top: calc(100% + 8px);
+    left: 50%;
+    transform: translateX(-50%);
+    visibility: hidden;
+    pointer-events: none;
+    white-space: nowrap;
+    background: var(--paper, #0f172a);
+    color: var(--page-bg, white);
+    padding: .4rem .7rem;
+    border-radius: 7px;
+    font-size: .875rem;
+    font-weight: 600;
+    box-shadow: 0 4px 12px #0f172a26;
+  }
+  .logout .caption {
+    left: auto;
+    right: 0;
+    transform: none;
+  }
+  .access:hover .caption, .access:focus-visible .caption {
+    visibility: visible;
+  }
 }
 @media (max-width: 768px) {
   .topnav {
@@ -124,8 +185,16 @@ const handleNavClick = () => {
   .links {
     display: none;
   }
-  .links.mobile.open {
+  .links.open {
     display: grid;
+    flex-basis: 100%;
+    gap: .25rem;
+  }
+  .access {
+    width: 100%;
+    justify-content: flex-start;
+    gap: .85rem;
+    padding: 0 .75rem;
   }
 }
 </style>

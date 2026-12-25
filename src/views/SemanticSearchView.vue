@@ -361,7 +361,6 @@ restoreState()
   <main class="page">
     <header class="page__header">
       <div>
-        <p class="eyebrow">Búsqueda semántica (Vertex AI)</p>
         <h1>Encuentra LPs por significado</h1>
         <p class="muted">
           Consulta ejemplos: “LPs con Beethoven”, “Discos colombianos de 1974”, “LPs del sello Reader’s Digest”.
@@ -494,7 +493,7 @@ restoreState()
 .page {
   max-width: 1080px;
   margin: 0 auto;
-  padding: 2.5rem 1.5rem 3rem;
+  padding: var(--heading-space) 1.5rem 3rem;
 }
 .page__header {
   margin-bottom: 1rem;

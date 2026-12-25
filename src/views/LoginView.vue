@@ -2,13 +2,14 @@
 import { ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
+import { useTheme } from '@/composables/useTheme'
 
+const { theme, toggleTheme } = useTheme()
 const authStore = useAuthStore()
 const router = useRouter()
 
 const email = ref('')
 const password = ref('')
-const mode = ref('login')
 const error = ref('')
 const loading = ref(false)
 
@@ -16,14 +17,10 @@ const handleSubmit = async () => {
   error.value = ''
   loading.value = true
   try {
-    if (mode.value === 'login') {
-      await authStore.signIn(email.value, password.value)
-    } else {
-      await authStore.signUp(email.value, password.value)
-    }
-    router.push({ name: 'dashboard' })
-  } catch (err) {
-    error.value = err.message || 'No se pudo autenticar.'
+    await authStore.signIn(email.value, password.value)
+    await router.replace({ name: 'shelf' })
+  } catch {
+    error.value = 'No se pudo iniciar sesión. Revisa el correo y la contraseña.'
   } finally {
     loading.value = false
   }
@@ -33,21 +30,23 @@ const handleSubmit = async () => {
 <template>
   <main class="login">
     <div class="panel">
-      <h1>DiscoLP</h1>
-      <p class="muted">Inicia sesión para gestionar tu colección.</p>
+      <button class="theme" type="button" @click="toggleTheme">
+        {{ theme === 'light' ? 'Modo oscuro' : 'Modo claro' }}
+      </button>
+      <h1><img src="/discolp.svg" alt="DiscoLP" width="230" height="142" /></h1>
+      <p class="muted">Inicia sesión para explorar y gestionar tu colección.</p>
       <form @submit.prevent="handleSubmit">
         <label>
-          <span>Email</span>
-          <input v-model="email" type="email" required />
+          <span>Correo electrónico</span>
+          <input v-model.trim="email" autocomplete="username" type="email" required />
         </label>
         <label>
           <span>Contraseña</span>
-          <input v-model="password" type="password" required minlength="6" />
+          <input v-model="password" autocomplete="current-password" type="password" required minlength="6" />
         </label>
-        <button type="submit" :disabled="loading">{{ loading ? 'Cargando...' : 'Ingresar' }}</button>
-        <p v-if="error" class="alert error">{{ error }}</p>
+        <button type="submit" :disabled="loading">{{ loading ? 'Entrando…' : 'Entrar a DiscoLP' }}</button>
+        <p role="alert" v-if="error" class="alert error">{{ error }}</p>
       </form>
-      <router-link to="/">Volver a la estantería 3D</router-link>
     </div>
   </main>
 </template>
@@ -69,7 +68,10 @@ const handleSubmit = async () => {
   max-width: 420px;
   box-shadow: 0 10px 35px rgba(15, 23, 42, 0.1);
 }
+h1 { margin: 0 0 1rem; }
+h1 img { display: block; margin: auto; max-width: 100%; height: auto; }
 .muted {
+  text-align: center;
   color: var(--muted, #6b7280);
   margin: 0 0 1rem;
 }
@@ -96,9 +98,13 @@ button {
   font-weight: 600;
   cursor: pointer;
 }
-.ghost {
+.theme {
+  display: block;
+  margin: 0 0 .5rem auto;
+  padding: .35rem .65rem;
+  font-size: .85rem;
   background: transparent;
-  color: var(--brass, #0ea5e9);
+  color: var(--brass, #0369a1);
   border: 1px solid var(--blue-border, #cfeefd);
 }
 .alert.error {

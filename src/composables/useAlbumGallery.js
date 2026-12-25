@@ -7,7 +7,8 @@ export function useAlbumGallery(itemsRef, opts = {}) {
   const viewportRef = ref(null)
   const stageRef = ref(null)
 
-  const scrollPosition = ref(0) // inicia en el primer disco
+  // Los extremos -1 y total solo existen en el recorrido, nunca en el catálogo.
+  const scrollPosition = ref(-1)
   const expansionProgress = ref(0.5) // apertura por defecto al 50%
   const velocity = ref(0)
   const selectedAlbum = ref(null)
@@ -42,21 +43,19 @@ export function useAlbumGallery(itemsRef, opts = {}) {
   let resizeObs = null
 
   const total = computed(() => itemsRef.value?.length || 0)
-  const minScroll = computed(() => 0)
-  const maxScroll = computed(() => Math.max(0, total.value - 1))
+  const minScroll = -1
+  const maxScroll = computed(() => total.value)
 
   function clamp(v, min, max) { return Math.min(max, Math.max(min, v)) }
 
   function updateSize() {
     const w = viewportRef.value?.clientWidth || window.innerWidth || 1200
     viewportWidth.value = w
-    coverSize.value = w < 640 ? cfg.coverSizeMobile : cfg.coverSizeDesktop
+    coverSize.value = w < 640 ? Math.min(cfg.coverSizeMobile, w - 32) : cfg.coverSizeDesktop
   }
 
   function setScroll(v) {
-    // margen dinámico: en apertura baja el lomo ocupa más "aire" visual
-    const margin = 0.25 + (1 - expansionProgress.value) * 0.9
-    scrollPosition.value = clamp(v, minScroll.value - margin, maxScroll.value + margin)
+    scrollPosition.value = clamp(v, minScroll, maxScroll.value)
   }
   function setExpansion(v) {
     expansionProgress.value = clamp(v, cfg.minExpansion, cfg.maxExpansion)
@@ -74,7 +73,7 @@ export function useAlbumGallery(itemsRef, opts = {}) {
     const baseSpine = -90
     const maxTurn = 95 // degrees from spine toward front/back (shows front on right, back on left)
     const turn = Math.tanh(distance * 0.78) * maxTurn * expansion
-    const rotateY = baseSpine + (total.value === 1 ? 90 * expansion : turn)
+    const rotateY = baseSpine + turn
 
     // depth: push side items back, keep center closer
     const z = -abs * (cfg.compactDepthFactor + (cfg.depthFactor - cfg.compactDepthFactor) * expansion)
@@ -96,8 +95,8 @@ export function useAlbumGallery(itemsRef, opts = {}) {
   function getVisibleRange() {
     const extra = cfg.visibleBuffer
     const center = Math.round(scrollPosition.value)
-    const start = clamp(center - extra - 8, 0, Math.max(0, total.value - 1))
-    const end = clamp(center + extra + 8, 0, Math.max(0, total.value - 1))
+    const start = clamp(center - extra - 8, minScroll, maxScroll.value)
+    const end = clamp(center + extra + 8, minScroll, maxScroll.value)
     return { start, end }
   }
 
@@ -135,18 +134,33 @@ export function useAlbumGallery(itemsRef, opts = {}) {
     }
     const edges = out.map(entry => projectedEdges(entry.transform))
     const gap = cfg.compactGap + (cfg.expandedGap - cfg.compactGap) * expansionProgress.value
-    const position = clamp(scrollPosition.value, 0, maxScroll.value)
+    // Los dos extremos participan en la perspectiva y el espaciado igual que
+    // los discos reales. Solo se excluyen al entregar los elementos a la vista.
+    const position = clamp(scrollPosition.value, minScroll, maxScroll.value)
     const pivot = Math.floor(position) - start
     const fraction = position - Math.floor(position)
 
-    // Desplaza el foco hacia el extremo libre al principio y al final del estante.
-    const step = cfg.albumThickness + gap + coverSize.value * expansionProgress.value
-    const margin = viewportWidth.value * 0.34
-    const offset = Math.max(0, margin - (maxScroll.value - position) * step * 0.65)
-      - Math.max(0, margin - position * step * 0.65)
-      + (position - scrollPosition.value) * step
+    // En pantallas estrechas, mueve el foco virtual lo justo para que quepa
+    // el disco vecino completo. Los lomos reales siempre pasan por el centro.
+    function focusX(i) {
+      const index = start + i
+      const limit = viewportWidth.value / 2 - 12
+      if (index === minScroll) {
+        const first = edges[i + 1]
+        const left = first.left(first.alignRight(limit))
+        return Math.min(0, edges[i].alignRight(left - gap))
+      }
+      if (index === maxScroll.value) {
+        const last = edges[i - 1]
+        const right = last.right(last.alignLeft(-limit))
+        return Math.max(0, edges[i].alignLeft(right + gap))
+      }
+      return 0
+    }
+
+    const offset = focusX(pivot)
     const next = edges[pivot + 1]
-    const target = next ? edges[pivot].alignRight(next.left(offset) - gap) : offset
+    const target = next ? edges[pivot].alignRight(next.left(focusX(pivot + 1)) - gap) : offset
     out[pivot].transform.x = offset + (target - offset) * fraction
 
     // Coloca los discos desde el foco hacia ambos lados, sin acumular solapamientos.
@@ -158,7 +172,7 @@ export function useAlbumGallery(itemsRef, opts = {}) {
       const edge = edges[i + 1].left(out[i + 1].transform.x)
       out[i].transform.x = edges[i].alignRight(edge - gap)
     }
-    return out
+    return out.filter(entry => entry.index >= 0 && entry.index < list.length)
   })
 
   function pointerDistance() {
@@ -236,7 +250,7 @@ export function useAlbumGallery(itemsRef, opts = {}) {
   }
 
   function settleScroll() {
-    const target = clamp(Math.round(scrollPosition.value), minScroll.value, maxScroll.value)
+    const target = clamp(Math.round(scrollPosition.value), minScroll, maxScroll.value)
     gsap.to(scrollPosition, {
       value: target,
       duration: cfg.snapDuration,
@@ -287,7 +301,7 @@ export function useAlbumGallery(itemsRef, opts = {}) {
       if (wasTapOnAlbum && Number.isFinite(tapIndex)) {
         const item = (itemsRef.value || [])[tapIndex]
         if (item) {
-          gsap.to(scrollPosition, { value: clamp(tapIndex, minScroll.value, maxScroll.value), duration: 0.25, ease: 'power2.out' })
+          gsap.to(scrollPosition, { value: clamp(tapIndex, minScroll, maxScroll.value), duration: 0.25, ease: 'power2.out' })
           selectedAlbum.value = item
           opts.onSelect?.(item, tapIndex)
         }
@@ -303,8 +317,8 @@ export function useAlbumGallery(itemsRef, opts = {}) {
           setPosition: (v) => setScroll(v),
           getVelocity: () => velocity.value,
           setVelocity: (v) => { velocity.value = v },
-          min: minScroll.value - 0.45,
-          max: maxScroll.value + 0.45,
+          min: minScroll,
+          max: maxScroll.value,
           onEnd: settleScroll
         })
       } else if (wasMoved) {
@@ -333,8 +347,8 @@ export function useAlbumGallery(itemsRef, opts = {}) {
   }
 
   function onKeydown(e) {
-    if (e.key === 'ArrowRight') { e.preventDefault(); inertia.stop(); gsap.to(scrollPosition, { value: clamp(scrollPosition.value + 1, minScroll.value, maxScroll.value), duration: 0.25 }); }
-    if (e.key === 'ArrowLeft') { e.preventDefault(); inertia.stop(); gsap.to(scrollPosition, { value: clamp(scrollPosition.value - 1, minScroll.value, maxScroll.value), duration: 0.25 }); }
+    if (e.key === 'ArrowRight') { e.preventDefault(); inertia.stop(); gsap.to(scrollPosition, { value: clamp(scrollPosition.value + 1, minScroll, maxScroll.value), duration: 0.25 }); }
+    if (e.key === 'ArrowLeft') { e.preventDefault(); inertia.stop(); gsap.to(scrollPosition, { value: clamp(scrollPosition.value - 1, minScroll, maxScroll.value), duration: 0.25 }); }
     if (e.key === 'Escape') selectedAlbum.value = null
   }
 
@@ -343,14 +357,17 @@ export function useAlbumGallery(itemsRef, opts = {}) {
     if (isPinching.value) return
     // if dragMoved is true this was a drag; allow small false positives only when no movement happened
     if (dragMoved.value && drag.moved) return
-    gsap.to(scrollPosition, { value: clamp(index, minScroll.value, maxScroll.value), duration: 0.25, ease: 'power2.out' })
+    gsap.to(scrollPosition, { value: clamp(index, minScroll, maxScroll.value), duration: 0.25, ease: 'power2.out' })
     selectedAlbum.value = item
   }
   function closeDetail() { selectedAlbum.value = null }
 
   // Keep scroll in bounds when items/filter changes
   watch(total, (n) => {
-    if (scrollPosition.value > Math.max(0, n - 1)) scrollPosition.value = Math.max(0, n - 1)
+    inertia.stop()
+    gsap.killTweensOf(scrollPosition)
+    window.clearTimeout(onWheel._t)
+    if (scrollPosition.value >= n) scrollPosition.value = minScroll
   })
 
   function bindWheel() {

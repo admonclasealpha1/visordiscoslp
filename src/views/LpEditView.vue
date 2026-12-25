@@ -1367,7 +1367,6 @@ const printLabel = () => {
   <main class="page">
     <header class="page__header">
       <div>
-        <p class="eyebrow">{{ isNew ? 'Nuevo LP' : 'Editar LP' }}</p>
         <h1>{{ isNew ? 'Registrar LP con IA y fotos' : `Información de ${form.album || 'LP'}` }}</h1>
         <p class="muted">Catalogación asistida por IA, OCR de carátula/label y marcado físico.</p>
         <p class="muted small">Huella actual: {{ currentFingerprint || '—' }}</p>
@@ -2067,7 +2066,7 @@ const printLabel = () => {
 .page {
   max-width: 1080px;
   margin: 0 auto;
-  padding: 2.5rem 1.5rem 3rem;
+  padding: var(--heading-space) 1.5rem 3rem;
 }
 select {
   border: 1px solid var(--input-border, #d1d5db);
@@ -2088,9 +2087,6 @@ select {
   text-transform: uppercase;
   font-size: 0.8rem;
   color: var(--muted, #6b7280);
-  margin: 0 0 0.25rem;
-}
-h1 {
   margin: 0 0 0.25rem;
 }
 .muted {
@@ -2694,6 +2690,7 @@ textarea:focus {
     align-items: flex-start;
   }
   .actions {
+    flex-wrap: wrap;
     width: 100%;
     justify-content: flex-start;
   }

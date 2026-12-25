@@ -2,8 +2,9 @@
 
 Una aplicación Vue con un solo inicio de sesión, un catálogo y dos formas de navegarlo.
 
-- En `/` se abre la estantería. **Gestionar** abre el panel y **Editar** abre la ficha del disco seleccionado.
-- En `/gestion` están el resumen y las invitaciones. **Estantería 3D** permite volver al visor.
+- En `/` se abre el acceso a DiscoLP (`/login`) o la Estantería 3D (`/estanteria`) si ya hay sesión. Al iniciar sesión también se abre la estantería.
+- En `/gestion` están el resumen y las invitaciones.
+- En `/estanteria` se explora la colección en 3D. **Editar** abre la ficha del disco seleccionado.
 - En `/lps`, `/lp/nuevo` y `/lp/:id` se consulta, crea y edita el catálogo.
 - En `/buscar` y `/reconocer` se usan los servicios de búsqueda y reconocimiento.
 
@@ -27,7 +28,7 @@ npm run build
 firebase deploy --only hosting --project studio-6110930222-10c6c
 ```
 
-El destino es https://visordiscoslp.web.app. El sitio anterior permanece independiente como respaldo.
+El destino es https://discolp.web.app. El sitio https://visordiscoslp.web.app permanece independiente como respaldo.
 Para revertir la web, restaurar la versión anterior en el historial de Firebase Hosting.
 
 Las funciones de Node 24 en `functions/` y las reglas de Firestore se mantienen por separado del despliegue web.

@@ -116,59 +116,166 @@ onBeforeUnmount(() => {
 
 <template>
   <main>
-    <nav><router-link to="/">← Estantería 3D</router-link><button @click="download">Descargar diagnóstico</button></nav>
-    <p class="kicker">DISCOLP · MAC</p>
-    <h1>Laboratorio Bluetooth</h1>
-    <p>Comprueba si el Sound Burger AT-SB727 aparece como entrada de audio y el JBL GO 4 como salida. Esta página no graba ni envía audio.</p>
+    <header class="page__header">
+      <div>
+        <h1>Laboratorio Bluetooth</h1>
+        <p class="muted">Comprueba si el Sound Burger AT-SB727 aparece como entrada de audio y el JBL GO 4 como salida. Esta página no graba ni envía audio.</p>
+      </div>
+      <button class="download" type="button" @click="download">Descargar diagnóstico</button>
+    </header>
+
     <section>
-      <h2>01 · Navegador</h2>
-      <div class="grid"><div v-for="(ok, label) in capabilities" :key="label">
-        {{ label }} <b :class="{ok}">{{ ok ? 'Disponible' : 'No disponible' }}</b>
-      </div></div>
-      <p>{{ available }}</p>
+      <h2><span>01</span> Navegador</h2>
+      <div class="grid capabilities">
+        <div v-for="(ok, label) in capabilities" :key="label">
+          {{ label }}
+          <b class="state" :class="{ ok }">{{ ok ? 'Disponible' : 'No disponible' }}</b>
+        </div>
+      </div>
+      <p role="status">{{ available }}</p>
     </section>
+
     <section>
-      <h2>02 · Entradas y salidas</h2>
+      <h2><span>02</span> Entradas y salidas</h2>
       <div class="grid">
         <div v-for="(list, title) in { Entradas: inputs, Salidas: outputs }" :key="title">
           <b>{{ title }}</b>
-          <p v-if="!list.length">Sin puertos visibles</p>
+          <p v-if="!list.length" class="muted">Sin puertos visibles</p>
           <p v-for="(port, i) in list" :key="i">{{ port.label || 'Nombre oculto' }}</p>
         </div>
       </div>
       <p role="status">{{ audioStatus }}</p>
-      <button @click="refresh">Actualizar</button>
-      <button :disabled="scanning || !media?.getUserMedia" @click="audio(true)">Autorizar micrófono para ver nombres</button>
-      <small>La segunda opción abre y cierra el micrófono de inmediato. También puedes revisar Ajustes del Sistema → Sonido → Entrada.</small>
+      <div class="actions">
+        <button type="button" class="refresh" @click="refresh">Actualizar</button>
+        <button type="button" class="mic" :disabled="scanning || !media?.getUserMedia" @click="audio(true)">Autorizar micrófono para ver nombres</button>
+      </div>
+      <small>Al autorizar, el micrófono se abre y se cierra de inmediato. También puedes revisar Ajustes del Sistema → Sonido → Entrada.</small>
     </section>
+
     <section>
-      <h2>03 · Servicios Bluetooth LE</h2>
+      <h2><span>03</span> Servicios Bluetooth LE</h2>
       <p>Selecciona un equipo en Chrome. Se consultan solo los servicios y características GATT autorizados, sin escribir datos. La conexión de prueba se cierra al terminar.</p>
-      <button v-for="(_, target) in known" :key="target" :disabled="busy || !bt?.requestDevice" @click="explore(target)">Buscar {{ target }}</button>
-      <p v-if="busy">Esperando al dispositivo…</p>
-      <p>El selector BLE no muestra todos los equipos de audio clásico. Detectar un servicio GATT tampoco confirma que la Mac reciba música por A2DP.</p>
+      <div class="actions">
+        <button v-for="(_, target) in known" :key="target" type="button" class="bluetooth"
+          :disabled="busy || !bt?.requestDevice" @click="explore(target)">Buscar {{ target }}</button>
+      </div>
+      <p v-if="busy" role="status">Esperando al dispositivo…</p>
+      <small>El selector BLE no muestra todos los equipos de audio clásico. Detectar un servicio GATT tampoco confirma que la Mac reciba música por A2DP.</small>
       <details v-for="s in services" :key="s.uuid">
         <summary>{{ s.uuid }}</summary>
         <p v-if="s.error">{{ s.error }}</p>
         <p v-for="c in s.characteristics" :key="c.uuid">{{ c.uuid }} · {{ c.read ? 'Lectura' : '' }} {{ c.notify ? 'Avisos' : '' }} {{ c.write ? 'Escritura' : '' }}</p>
       </details>
-      <p v-for="(event,i) in events" :key="i">{{ event.time }} · {{ event.message }}</p>
+      <p v-for="(event,i) in events" :key="i" class="event"><time>{{ event.time }}</time> {{ event.message }}</p>
     </section>
   </main>
 </template>
 
 <style scoped>
-main {max-width:850px;margin:auto;padding:1.5rem;color:var(--paper, #142f36);overflow-wrap:anywhere}
-nav {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap}
-h1 {font-size:clamp(2rem,5vw,3rem);line-height:1.1;margin:0;letter-spacing:-.04em}
-.kicker {margin:2rem 0 .5rem;color:var(--teal-text, #11655d);font-weight:700;letter-spacing:.18em}
-h2 {margin:0 0 1rem;font-size:1.25rem}
-section {background:var(--panel-bg, white);border:1px solid var(--panel-border, #d9e4e7);border-radius:16px;padding:1.3rem;margin:1rem 0}
-.grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:.7rem}
-.grid div {background:var(--subtle-bg, #f1f6f7);border-radius:9px;padding:.85rem}
-b {display:block}
-.ok,a {color:var(--teal-text, #11655d)}
-button {background:#11655d;border:0;border-radius:9px;color:white;padding:.8rem 1rem;font:inherit;cursor:pointer;margin:.25rem .5rem .25rem 0}
-button:disabled {background:#667782;cursor:default}
-small {display:block;margin-top:.65rem}
+main {
+  max-width: 1080px;
+  margin: auto;
+  padding: var(--heading-space) 1.5rem 3rem;
+  overflow-wrap: anywhere;
+}
+.page__header {
+  display: flex;
+  align-items: flex-start;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+.page__header > div { flex: 1 1 32rem; }
+.muted, small, time { color: var(--muted, #526176); }
+section {
+  margin-top: 1rem;
+  padding: 1.25rem;
+  background: var(--panel-bg, white);
+  border: 1px solid var(--panel-border, #e5e7eb);
+  border-radius: 16px;
+  box-shadow: 0 4px 16px #0f172a08;
+}
+h2, h2 span, .state, button {
+  display: flex;
+  align-items: center;
+  gap: .55rem;
+}
+h2 { margin: 0 0 .9rem; font-size: 1.2rem; }
+h2 span {
+  padding: .25rem .5rem;
+  font-size: .85rem;
+  color: var(--brass, #0369a1);
+  background: var(--tint, #eaf6ff);
+  border-radius: 8px;
+}
+.grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: .75rem;
+}
+.capabilities { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.grid > div {
+  padding: .75rem 1rem;
+  background: var(--subtle-bg, #f5f7fb);
+  border-radius: 10px;
+}
+p, small, details { margin: .75rem 0 0; }
+.grid p, .state { margin-top: .25rem; }
+small { display: block; font-size: .9rem; }
+.state {
+  color: var(--danger, #b91c1c);
+  --icon: url('bootstrap-icons/icons/x-circle-fill.svg');
+}
+.ok {
+  color: var(--success, #157348);
+  --icon: url('bootstrap-icons/icons/check-circle-fill.svg');
+}
+.actions { display: flex; flex-wrap: wrap; gap: .65rem; margin-top: .85rem; }
+button {
+  justify-content: center;
+  min-height: 44px;
+  padding: .55rem .9rem;
+  font: inherit;
+  font-weight: 600;
+  line-height: 1.35;
+  background: var(--action-bg, #0369a1);
+  color: white;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  cursor: pointer;
+}
+button:hover:enabled { background: var(--action-hover, #075985); }
+.refresh {
+  background: transparent;
+  border-color: var(--blue-border, #bae6fd);
+  color: var(--brass, #0369a1);
+  --icon: url('bootstrap-icons/icons/arrow-clockwise.svg');
+}
+.refresh:hover:enabled { background: var(--tint, #f0f9ff); }
+button:disabled { background: var(--subtle-bg, #f1f5f9); color: var(--muted, #526176); cursor: not-allowed; }
+.download { --icon: url('bootstrap-icons/icons/download.svg'); }
+.mic { --icon: url('bootstrap-icons/icons/mic.svg'); }
+.bluetooth { --icon: url('bootstrap-icons/icons/bluetooth.svg'); }
+button::before, .state::before {
+  content: '';
+  flex: 0 0 1em;
+  height: 1em;
+  background: currentColor;
+  -webkit-mask: var(--icon) center / contain no-repeat;
+  mask: var(--icon) center / contain no-repeat;
+}
+details, .event { border-top: 1px solid var(--panel-border, #e5e7eb); padding-top: .75rem; }
+summary { color: var(--brass, #0369a1); cursor: pointer; }
+time { margin-right: .5rem; }
+@media (max-width: 820px) {
+  .capabilities { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 560px) {
+  main { padding-inline: 1rem; }
+  section { padding: 1rem; }
+  .grid:not(.capabilities) { grid-template-columns: 1fr; }
+  .grid > div { padding: .65rem; }
+  .capabilities { font-size: .875rem; gap: .5rem; }
+  .state { gap: .3rem; }
+  button { width: 100%; }
+}
 </style>

@@ -191,7 +191,7 @@ onBeforeUnmount(() => {
 
 <template>
   <main class="listen">
-    <router-link to="/">← Estantería 3D</router-link>
+    <router-link to="/estanteria" exact-active-class="active">← Estantería 3D</router-link>
     <h1>Escuchar y grabar</h1>
     <p v-if="error" role="alert">{{ error }}</p>
     <template v-if="lp">
@@ -240,8 +240,8 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.listen { margin:auto; max-width:700px; padding:2rem 1rem; color:var(--paper, #192e39) }
-h1 { letter-spacing:-.04em }
+.listen { margin:auto; max-width:700px; padding:var(--heading-space) 1rem 2rem; color:var(--paper, #192e39) }
+h1 { margin:var(--heading-space) 0; line-height:1.2; letter-spacing:-.04em }
 section { background:var(--panel-bg, white); border:1px solid var(--panel-border, #dce3e9); padding:1.2rem; border-radius:18px; margin:1rem 0 }
 .deck { display:flex; align-items:center; gap:1rem; background:#132c34; color:#fff }
 .deck img { width:28%; aspect-ratio:1; object-fit:cover; border-radius:8px }

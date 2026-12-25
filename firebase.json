@@ -1,6 +1,6 @@
 {
   "hosting": {
-    "site": "visordiscoslp",
+    "site": "discolp",
     "public": "dist",
     "ignore": [
       "firebase.json",

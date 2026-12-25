@@ -1,4 +1,5 @@
 :root {
+  --heading-space: clamp(.75rem, 2vw, 1rem);
   font-family: 'SF Pro Display', 'Segoe UI', system-ui, -apple-system, sans-serif;
   line-height: 1.6;
   font-weight: 400;
@@ -26,6 +27,16 @@ body {
 a {
   color: inherit;
   text-decoration: none;
+}
+
+.page__header h1 {
+  margin: 0 0 .25rem;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+.page__header h1 + .muted {
+  margin: 0;
 }
 
 #app {
