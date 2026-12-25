@@ -20,6 +20,9 @@ const links = [
   { to: '/buscar', label: 'Búsqueda semántica', icon: search },
 ]
 
+// Los SVG incrustados por Vite pueden contener comillas simples.
+const iconStyle = src => ({ '--icon': `url(${JSON.stringify(src)})` })
+
 const mobileMenuOpen = ref(false)
 const isMobile = ref(false)
 const authStore = useAuthStore()
@@ -65,11 +68,11 @@ const handleNavClick = () => {
       <div v-if="authStore.user" id="main-links" class="links" :class="{ open: mobileMenuOpen }" @click="handleNavClick">
         <router-link v-for="link in links" :key="link.to" :to="link.to" class="access"
           exact-active-class="active" :aria-label="link.label">
-          <span class="symbol" aria-hidden="true" :style="{ '--icon': `url('${link.icon}')` }"></span>
+          <span class="symbol" aria-hidden="true" :style="iconStyle(link.icon)"></span>
           <span class="caption">{{ link.label }}</span>
         </router-link>
         <button class="access logout" type="button" aria-label="Salir" @click="logout">
-          <span class="symbol" aria-hidden="true" :style="{ '--icon': `url('${exit}')` }"></span>
+          <span class="symbol" aria-hidden="true" :style="iconStyle(exit)"></span>
           <span class="caption">Salir</span>
         </button>
       </div>
