@@ -31,3 +31,48 @@ a {
 #app {
   min-height: 100vh;
 }
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --paper: #f1f5f9;
+  --muted: #b0bfd3;
+  --brass: #7dd3fc;
+  --panel-bg: #172338;
+  --panel-border: #334155;
+  --input-bg: #0f172a;
+  --input-border: #475569;
+  --tint: #1e354b;
+  --danger: #fca5a5;
+  --success: #86efac;
+  --page-bg: #0b1221;
+  --subtle-bg: #101d30;
+  --nav-bg: rgb(23 35 56 / 94%);
+  --blue-border: #426d8c;
+  --action-bg: #036fa5;
+  --action-hover: #075985;
+  --tag-bg: #292952;
+  --tag-border: #464778;
+  --tag-text: #c7d2fe;
+  --success-bg: #10352e;
+  --success-border: #246550;
+  --danger-bg: #401f2c;
+  --danger-border: #7f3648;
+  --highlight-bg: #524121;
+  --teal-text: #5eead4;
+  color: var(--paper);
+  background: var(--page-bg);
+}
+[data-theme="dark"] body { background: radial-gradient(ellipse at top, #142d48, #0b1221 75%); }
+
+:root[data-theme="dark"] :where(input, textarea, select) {
+  color: var(--paper);
+  background-color: var(--input-bg);
+}
+:root[data-theme="dark"] :where(input, textarea)::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
+:root[data-theme="dark"] :where(input, textarea, select, button, a):focus-visible {
+  outline: 2px solid var(--brass);
+  outline-offset: 2px;
+}

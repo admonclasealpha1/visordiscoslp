@@ -114,12 +114,29 @@ const mapSharedLpItem = (lpDoc = {}, pointer = {}) => {
 export const useLpStore = defineStore('lp', {
   state: () => ({
     items: [],
+    // La búsqueda reemplaza items. El formulario necesita el catálogo sin filtrar.
+    catalog: [],
+    catalogUid: null,
+    catalogRequest: null,
     loading: false,
   }),
   actions: {
     async fetchAccessibleLps() {
       const user = auth.currentUser
       if (!user?.uid) throw new Error('Debes iniciar sesión.')
+      if (this.catalogRequest?.uid === user.uid) return this.catalogRequest.promise
+      const promise = this.readAccessibleLps(user).then(records => {
+        if (auth.currentUser?.uid !== user.uid || this.catalogRequest?.promise !== promise) return []
+        this.catalogUid = user.uid
+        this.catalog = records.slice()
+        return records
+      }).finally(() => {
+        if (this.catalogRequest?.promise === promise) this.catalogRequest = null
+      })
+      this.catalogRequest = { uid: user.uid, promise }
+      return promise
+    },
+    async readAccessibleLps(user) {
       const [ownSnap, sharedSnap] = await Promise.all([
         getDocs(userLpsCollection(user.uid)),
         getDocs(userSharedLibraryCollection(user.uid)),
@@ -148,6 +165,20 @@ export const useLpStore = defineStore('lp', {
       )
 
       return sortLpItems([...ownItems, ...sharedDocs.filter(Boolean)])
+    },
+    async ensureCatalog() {
+      if (this.catalogUid !== auth.currentUser?.uid) await this.fetchAccessibleLps()
+    },
+    updateCatalog(uid, id, changes) {
+      if (uid !== this.catalogUid || uid !== auth.currentUser?.uid) return
+      const index = this.catalog.findIndex(item => item.id === id)
+      if (changes === null) {
+        if (index >= 0) this.catalog.splice(index, 1)
+      } else if (index >= 0) {
+        this.catalog[index] = { ...this.catalog[index], ...changes, id }
+      } else {
+        this.catalog.push({ ...changes, id })
+      }
     },
     async fetchAll() {
       this.loading = true
@@ -231,12 +262,15 @@ export const useLpStore = defineStore('lp', {
         }),
         { isCreate: true }
       )
-      await addDoc(lpsCollection(), enriched)
+      const created = await addDoc(lpsCollection(), enriched)
+      this.updateCatalog(user.uid, created.id, enriched)
     },
     async update(id, payload) {
+      const uid = auth.currentUser?.uid
       const { ref } = lpDocRefFromId(id)
       const enriched = withTimestamps(withFingerprint(payload))
       await updateDoc(ref, enriched)
+      this.updateCatalog(uid, id, enriched)
     },
     async remove(id) {
       const user = auth.currentUser
@@ -244,9 +278,11 @@ export const useLpStore = defineStore('lp', {
       const { parsed, ref } = lpDocRefFromId(id)
       if (parsed.isShared && parsed.ownerUid !== user.uid) {
         await deleteDoc(doc(userSharedLibraryCollection(user.uid), parsed.sharedLibraryId))
+        this.updateCatalog(user.uid, id, null)
         return
       }
       await deleteDoc(ref)
+      this.updateCatalog(user.uid, id, null)
       await deleteDoc(searchIndexDoc(parsed.lpId))
     },
     async deleteFileByUrl(url) {
@@ -260,6 +296,7 @@ export const useLpStore = defineStore('lp', {
       }
     },
     async removeWithAssets(id, imageUrls = []) {
+      const uid = auth.currentUser?.uid
       const { parsed, ref } = lpDocRefFromId(id)
       const uniqueUrls = Array.from(new Set(imageUrls.filter(Boolean)))
       if (uniqueUrls.length) {
@@ -268,6 +305,7 @@ export const useLpStore = defineStore('lp', {
         }
       }
       await deleteDoc(ref)
+      this.updateCatalog(uid, id, null)
       await deleteDoc(searchIndexDoc(parsed.lpId))
     },
     async removeImage(id, field, url) {
@@ -300,6 +338,7 @@ export const useLpStore = defineStore('lp', {
       return getDownloadURL(fileRef)
     },
     async updateWithImages(id, payload, files = {}) {
+      const uid = auth.currentUser?.uid
       const { parsed, ref } = lpDocRefFromId(id)
       const updates = withTimestamps(withFingerprint(payload))
       if (files.sideA) {
@@ -341,6 +380,7 @@ export const useLpStore = defineStore('lp', {
       }
       updates.extraImages = extraImages.filter((image) => image.url)
       await updateDoc(ref, updates)
+      this.updateCatalog(uid, id, updates)
       return updates
     },
     async createWithImages(payload, files = {}) {
@@ -360,6 +400,7 @@ export const useLpStore = defineStore('lp', {
         { isCreate: true }
       )
       const docRef = await addDoc(lpsCollection(), basePayload)
+      this.updateCatalog(user.uid, docRef.id, basePayload)
       const uploads = {}
       if (files.sideA) {
         uploads.sideAUrl = await this.uploadFile(`lps/${docRef.id}/sideA-${files.sideA.name}`, files.sideA)

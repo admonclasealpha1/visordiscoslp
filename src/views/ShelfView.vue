@@ -1,39 +1,34 @@
 <script setup>
 import { computed, onMounted, ref, watch } from 'vue'
+import CatalogLayout from '../CatalogLayout.vue'
 import AlbumGallery3D from '../components/music/AlbumGallery3D.vue'
 import AlbumDetails from '../components/music/AlbumDetails.vue'
+import { useTheme } from '../composables/useTheme'
 import { useLps } from '../composables/useLps'
 import { useAuth } from '../composables/useAuth'
 
 const { items, loading, error, load, formats, genres, artists } = useLps()
-const { user, login, logout, authReady } = useAuth()
+const { user, login, authReady } = useAuth()
 
 const q = ref('')
 const formatFilter = ref('Todos')
 const genreFilter = ref('Todos')
 const artistFilter = ref('Todos')
 const selected = ref(null)
-const showLogin = ref(false)
+const filtersOpen = ref(false)
+const activeFilters = computed(() =>
+  [formatFilter, genreFilter, artistFilter].filter(filter => filter.value !== 'Todos').length
+)
 const loginEmail = ref('')
 const loginPassword = ref('')
 const loginError = ref('')
 const loginLoading = ref(false)
-const theme = ref(document.documentElement.dataset.theme || 'dark')
+const { theme, toggleTheme } = useTheme()
 
 const activeOwner = computed(() => {
   if (user.value?.uid) return { uid: user.value.uid, email: user.value.email || '' }
   return null
 })
-
-function applyTheme(next) {
-  theme.value = next
-  document.documentElement.dataset.theme = next
-  localStorage.setItem('vinyl-theme', next)
-}
-
-function toggleTheme() {
-  applyTheme(theme.value === 'dark' ? 'light' : 'dark')
-}
 
 function loadActive() {
   const o = activeOwner.value
@@ -42,7 +37,6 @@ function loadActive() {
 }
 
 onMounted(() => {
-  applyTheme(theme.value)
   if (user.value?.uid) loadActive()
 })
 
@@ -95,7 +89,6 @@ async function doLogin() {
   loginLoading.value = true
   try {
     await login(loginEmail.value, loginPassword.value)
-    showLogin.value = false
     loginPassword.value = ''
   } catch (e) {
     console.error(e)
@@ -105,150 +98,92 @@ async function doLogin() {
   }
 }
 
-async function doLogout() {
-  await logout()
-  selected.value = null
-  clearFilters()
-}
 </script>
 
 <template>
-  <div class="app-shell">
-    <header class="topbar">
-      <div class="container-fluid px-3 px-md-4 py-2">
-        <div class="d-flex align-items-center justify-content-between gap-2">
-          <div class="brand-mark">
-            Mi Colección
-            <small>Vinilos, cassettes y CD</small>
-          </div>
-          <div class="d-flex align-items-center gap-2">
-            <router-link class="btn btn-outline-brass btn-sm" :to="user ? '/gestion' : '/login'">Gestionar</router-link>
-            <span class="status-pill d-none d-sm-inline-flex" v-if="user">
-              <i class="bi bi-vinyl"></i> {{ stats.shown }} / {{ stats.total }}
-            </span>
-            <button class="btn btn-outline-brass btn-sm" @click="toggleTheme" :title="theme === 'dark' ? 'Cambiar a vista clara' : 'Cambiar a vista oscura'">
-              <i class="bi" :class="theme === 'dark' ? 'bi-sun' : 'bi-moon-stars'"></i>
-              <span class="ms-1 d-none d-sm-inline">{{ theme === 'dark' ? 'Clara' : 'Oscura' }}</span>
-            </button>
-            <button v-if="!user" class="btn btn-outline-brass btn-sm" @click="showLogin = !showLogin">
-              <i class="bi bi-person"></i><span class="ms-1 d-none d-sm-inline">Entrar</span>
-            </button>
-            <button v-else class="btn btn-outline-brass btn-sm" @click="doLogout" title="Cerrar sesión">
-              <i class="bi bi-box-arrow-right"></i><span class="ms-1 d-none d-sm-inline">Salir</span>
-            </button>
-          </div>
+  <CatalogLayout>
+    <main class="shelf-page">
+      <header class="shelf-header">
+        <div>
+          <p class="eyebrow">{{ user ? 'Mi colección' : 'DiscoLP' }}</p>
+          <h1>Estantería 3D</h1>
         </div>
-
-        <div v-if="showLogin && !user" class="panel-dark p-3 mt-2">
-          <div class="row g-2 align-items-end">
-            <div class="col-12 col-md-4">
-              <label class="filter-label mb-1">Correo</label>
-              <input v-model="loginEmail" type="email" class="form-control form-control-sm" placeholder="correo@ejemplo.com" />
-            </div>
-            <div class="col-12 col-md-4">
-              <label class="filter-label mb-1">Contraseña</label>
-              <input v-model="loginPassword" type="password" class="form-control form-control-sm" placeholder="Contraseña" @keyup.enter="doLogin" />
-            </div>
-            <div class="col-12 col-md-4 d-flex gap-2">
-              <button class="btn btn-brass btn-sm" :disabled="loginLoading" @click="doLogin">
-                {{ loginLoading ? 'Entrando...' : 'Entrar' }}
-              </button>
-              <button class="btn btn-outline-brass btn-sm" @click="showLogin = false">Cancelar</button>
-            </div>
-          </div>
-          <div v-if="loginError" class="small mt-2" style="color:#f2a39a;">{{ loginError }}</div>
-          <div class="small mt-2" style="color: var(--muted);">Inicia sesión para ver tu colección personal.</div>
-        </div>
-      </div>
-    </header>
-
-    <main class="container-fluid px-3 px-md-4 py-3">
-      <template v-if="!user">
-        <section class="panel-dark p-4 p-md-5 text-center">
-          <div style="font-size:2.2rem; color: var(--brass);"><i class="bi bi-vinyl-fill"></i></div>
-          <h2 class="h5 mt-3 mb-2" style="color: var(--paper);">Mi colección</h2>
-          <p class="mb-3" style="color: var(--muted); max-width: 560px; margin-left:auto; margin-right:auto;">
-            Inicia sesión para ver tu colección de discos. Cada cuenta ve su propia colección.
-          </p>
-          <button class="btn btn-brass" @click="showLogin = true">
-            <i class="bi bi-person me-1"></i>Entrar
+        <div class="d-flex gap-2 align-items-center">
+          <button class="btn btn-outline-brass" @click="toggleTheme"
+            :aria-label="theme === 'light' ? 'Activar modo oscuro' : 'Activar modo claro'"
+            :title="theme === 'light' ? 'Modo oscuro' : 'Modo claro'">
+            <i class="bi" :class="theme === 'light' ? 'bi-moon' : 'bi-sun'"></i>
           </button>
-        </section>
-      </template>
+          <router-link class="btn btn-brass" :to="user ? '/gestion' : '/login'">Gestionar</router-link>
+        </div>
+      </header>
+
+      <div v-if="!authReady" role="status" class="empty-state">Cargando sesión…</div>
+      <section v-else-if="!user" class="panel-dark shelf-login">
+        <form @submit.prevent="doLogin">
+          <h2>Mi colección</h2>
+          <p>Inicia sesión para explorar tus vinilos, CD y casetes.</p>
+          <label>Correo electrónico
+            <input v-model.trim="loginEmail" type="email" autocomplete="username" class="form-control" required>
+          </label>
+          <label>Contraseña
+            <input v-model="loginPassword" type="password" autocomplete="current-password" class="form-control" required>
+          </label>
+          <div v-if="loginError" role="alert" style="color:var(--danger)">{{ loginError }}</div>
+          <button class="btn btn-brass" :disabled="loginLoading">{{ loginLoading ? 'Entrando…' : 'Entrar' }}</button>
+        </form>
+        <div class="shelf-art" aria-hidden="true"><div class="sleeve"></div></div>
+      </section>
 
       <template v-else>
-        <section class="panel-dark p-3 mb-3">
-          <div class="row g-2 align-items-end">
-            <div class="col-12 col-md-4">
-              <label class="filter-label mb-1">Buscar</label>
-              <input v-model="q" type="search" class="form-control" placeholder="Álbum, artista, código..." />
-            </div>
-            <div class="col-6 col-md-2">
-              <label class="filter-label mb-1">Formato</label>
-              <select v-model="formatFilter" class="form-select">
-                <option>Todos</option>
-                <option v-for="f in formats" :key="f" :value="f">{{ f }}</option>
-              </select>
-            </div>
-            <div class="col-6 col-md-3">
-              <label class="filter-label mb-1">Género</label>
-              <select v-model="genreFilter" class="form-select">
-                <option>Todos</option>
-                <option v-for="g in genres" :key="g" :value="g">{{ g }}</option>
-              </select>
-            </div>
-            <div class="col-8 col-md-2">
-              <label class="filter-label mb-1">Artista</label>
-              <select v-model="artistFilter" class="form-select">
-                <option>Todos</option>
-                <option v-for="a in artists" :key="a" :value="a">{{ a }}</option>
-              </select>
-            </div>
-            <div class="col-4 col-md-1 d-grid">
-              <button class="btn btn-outline-brass" @click="clearFilters" title="Limpiar filtros"><i class="bi bi-x-circle"></i></button>
-            </div>
-          </div>
-          <div class="d-flex justify-content-between align-items-center mt-2 gap-2 flex-wrap">
-            <div class="small" style="color: var(--muted);">
-              <span class="d-inline d-sm-none"><i class="bi bi-vinyl me-1"></i>{{ stats.shown }} / {{ stats.total }}</span>
-              Pellizca para abrir o cerrar la colección. Desliza para recorrerla. Toca una carátula para ver su ficha.
-            </div>
-            <div class="small" style="color: var(--muted);">
-              <i class="bi bi-check2-circle" style="color:#7fb06a;"></i> {{ user.email }}
-            </div>
-          </div>
+        <section class="panel-dark shelf-filters" :class="{ expanded: filtersOpen }" aria-label="Filtros de la colección">
+          <label>Buscar
+            <input v-model="q" type="search" class="form-control" placeholder="Álbum, artista, código…">
+          </label>
+          <button class="btn btn-outline-brass filters-toggle" :aria-expanded="filtersOpen" @click="filtersOpen = !filtersOpen">
+            <i class="bi bi-sliders"></i> Filtros{{ activeFilters ? ' (' + activeFilters + ')' : '' }}
+          </button>
+          <label>Formato
+            <select v-model="formatFilter" class="form-select">
+              <option>Todos</option><option v-for="f in formats" :key="f">{{ f }}</option>
+            </select>
+          </label>
+          <label>Género
+            <select v-model="genreFilter" class="form-select">
+              <option>Todos</option><option v-for="g in genres" :key="g">{{ g }}</option>
+            </select>
+          </label>
+          <label>Artista
+            <select v-model="artistFilter" class="form-select">
+              <option>Todos</option><option v-for="a in artists" :key="a">{{ a }}</option>
+            </select>
+          </label>
+          <button class="btn btn-outline-brass" @click="clearFilters" aria-label="Limpiar filtros">Limpiar</button>
         </section>
 
-        <section class="panel-dark p-2 p-md-3">
-          <div v-if="loading" class="empty-state">
-            <div class="spinner-border" style="color: var(--brass);" role="status"></div>
-            <p class="mt-3 mb-0">Cargando tu colección...</p>
+        <section class="panel-dark shelf-gallery" aria-label="Discos">
+          <div v-if="loading" class="empty-state" role="status">Cargando tu colección…</div>
+          <div v-else-if="error" class="empty-state" role="alert">
+            <p>{{ error }}</p>
+            <button class="btn btn-outline-brass" @click="loadActive()">Reintentar</button>
           </div>
-
-          <div v-else-if="error" class="empty-state">
-            <i class="bi bi-exclamation-triangle"></i>
-            <p class="mb-2">{{ error }}</p>
-            <button class="btn btn-outline-brass btn-sm" @click="loadActive()">Reintentar</button>
-          </div>
-
           <div v-else-if="!filtered.length" class="empty-state">
-            <i class="bi bi-search"></i>
-            <p class="mb-0">No hay discos que coincidan con los filtros.</p>
+            <template v-if="stats.total">
+              <p>No hay discos que coincidan con los filtros.</p>
+              <button class="btn btn-outline-brass" @click="clearFilters">Limpiar filtros</button>
+            </template>
+            <template v-else>
+              <p>Tu estantería está vacía.</p>
+              <router-link class="btn btn-brass" to="/lp/nuevo">Agregar LP</router-link>
+            </template>
           </div>
-
-          <AlbumGallery3D
-            v-else
-            :items="filtered"
-            @select="onSelectAlbum"
-          />
+          <template v-else>
+            <p class="shelf-count" aria-live="polite">{{ stats.shown === stats.total ? stats.total : stats.shown + ' de ' + stats.total }} {{ stats.total === 1 ? 'disco' : 'discos' }}</p>
+            <AlbumGallery3D :items="filtered" @select="onSelectAlbum" />
+          </template>
         </section>
-
-        <p class="small mt-3 mb-0" style="color: var(--muted);">
-          Selecciona un disco para editar su ficha o registrar una reproducción. En Gestionar puedes agregar discos y organizar colecciones.
-        </p>
       </template>
     </main>
-
     <AlbumDetails :item="selected" @close="closeDetail" />
-  </div>
+  </CatalogLayout>
 </template>

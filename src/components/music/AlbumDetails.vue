@@ -150,7 +150,7 @@ function onTouchEnd(){ if (touchDeltaY > 90) closeWithAnimation(); touchStartY=0
               <span v-if="item.locationColor" :style="{backgroundColor: item.locationColor}" :title="item.locationColor" style="width: 1rem; height: 1rem; display: inline-block; border: 1px solid currentColor; border-radius: 50%"></span>
               <span class="small px-2 py-1 rounded" :style="codeStyle" style="font-family: ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing:.04em;">{{ item.code || 'SIN CÓDIGO' }}</span>
             </div>
-            <h2 class="h4 mb-1 text-truncate" style="font-family: 'Palatino Linotype', Georgia, serif; color: var(--paper);">{{ item.title }}</h2>
+            <h2 class="h4 mb-1 text-truncate" style="font-weight: 700; color: var(--paper);">{{ item.title }}</h2>
             <div style="color: var(--muted);" class="text-truncate">{{ item.artist }}</div>
           </div>
           <router-link v-if="user" class="btn btn-outline-brass btn-sm" :to="{ name: 'lp-edit', params: { id: item.id } }">Editar</router-link>
@@ -201,7 +201,7 @@ function onTouchEnd(){ if (touchDeltaY > 90) closeWithAnimation(); touchStartY=0
                 <span v-if="!user">Inicia sesión para registrar reproducciones. (Público: solo lectura)</span>
                 <span v-else>Se guardará en una colección separada de reproducciones.</span>
               </div>
-              <div v-if="playMsg" class="small mt-2" :style="{ color: playMsg.includes('No se pudo') || playMsg.includes('Debes') ? '#f2a39a' : '#cfe6b8' }">{{ playMsg }}</div>
+              <div v-if="playMsg" class="small mt-2" :style="{ color: playMsg.includes('No se pudo') || playMsg.includes('Debes') ? 'var(--danger)' : 'var(--success)' }">{{ playMsg }}</div>
             </div>
           </div>
 

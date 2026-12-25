@@ -53,7 +53,7 @@ const handleNavClick = () => {
         <button class="ghost" type="button" v-if="authStore.user" @click="logout">Salir</button>
       </div>
     </nav>
-    <router-view :key="$route.path" />
+    <slot><router-view :key="$route.path" /></slot>
   </div>
 </template>
 
@@ -69,18 +69,26 @@ const handleNavClick = () => {
   align-items: center;
   gap: 1rem;
   padding: 0.75rem 1.25rem;
-  background: rgba(255, 255, 255, 0.9);
-  border-bottom: 1px solid #e5e7eb;
+  background: var(--nav-bg, rgba(255, 255, 255, 0.9));
+  border-bottom: 1px solid var(--panel-border, #e5e7eb);
   backdrop-filter: blur(8px);
 }
 .brand {
   font-weight: 800;
-  color: #0f172a;
+  color: var(--paper, #0f172a);
 }
 .links {
   display: flex;
   gap: 0.85rem;
   flex-wrap: wrap;
+}
+:global([data-theme="dark"] .topnav .ghost) {
+  background: transparent;
+  border: 1px solid var(--blue-border);
+  border-radius: 8px;
+  color: var(--brass);
+  cursor: pointer;
+  padding: .35rem .6rem;
 }
 .links.mobile {
   display: none;
@@ -92,20 +100,20 @@ const handleNavClick = () => {
   padding: 0.5rem 0;
 }
 .menu-toggle {
-  border: 1px solid #e5e7eb;
-  background: #fff;
+  border: 1px solid var(--panel-border, #e5e7eb);
+  background: var(--panel-bg, #fff);
   border-radius: 8px;
   padding: 0.4rem 0.6rem;
   cursor: pointer;
 }
 .links a {
-  color: #0f172a;
+  color: var(--paper, #0f172a);
   padding: 0.35rem 0.6rem;
   border-radius: 8px;
   font-weight: 600;
 }
 .links a.active {
-  background: #0ea5e9;
+  background: var(--action-bg, #0ea5e9);
   color: #fff;
 }
 @media (max-width: 768px) {

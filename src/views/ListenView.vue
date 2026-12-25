@@ -240,9 +240,9 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.listen { margin:auto; max-width:700px; padding:2rem 1rem; color:#192e39 }
+.listen { margin:auto; max-width:700px; padding:2rem 1rem; color:var(--paper, #192e39) }
 h1 { letter-spacing:-.04em }
-section { background:white; border:1px solid #dce3e9; padding:1.2rem; border-radius:18px; margin:1rem 0 }
+section { background:var(--panel-bg, white); border:1px solid var(--panel-border, #dce3e9); padding:1.2rem; border-radius:18px; margin:1rem 0 }
 .deck { display:flex; align-items:center; gap:1rem; background:#132c34; color:#fff }
 .deck img { width:28%; aspect-ratio:1; object-fit:cover; border-radius:8px }
 .deck h2 { margin:0; overflow-wrap:anywhere }
@@ -251,9 +251,9 @@ strong { display:block; font:2rem monospace; margin-top:.6rem; color:#ffdb9c }
 fieldset { border:0; padding:0; margin:0; min-width:0 }
 label { display:block; margin:.8rem 0; font-weight:600 }
 input[type=password] { display:block; padding:.6rem; width:100% }
-input[type=checkbox] { accent-color:#11655d }
+input[type=checkbox] { accent-color:var(--teal-text, #11655d) }
 button,.download { display:inline-block; border:0; background:#11655d; color:white; padding:.85rem 1rem; border-radius:10px; font-weight:bold; cursor:pointer; margin:.5rem .75rem .5rem 0 }
 audio { width:100%; margin-top:1rem }
-a { color:#11655d; font-weight:600 }
-[role=alert], small { color:#97351e }
+a { color:var(--teal-text, #11655d); font-weight:600 }
+[role=alert], small { color:var(--danger, #97351e) }
 </style>

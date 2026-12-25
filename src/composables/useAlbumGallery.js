@@ -67,15 +67,6 @@ export function useAlbumGallery(itemsRef, opts = {}) {
     const distance = index - scrollPosition.value
     const abs = Math.abs(distance)
     const expansion = expansionProgress.value
-    const compactSpacing = cfg.compactSpacing
-    const expandedSpacing = cfg.expandedSpacing
-    const spacing = compactSpacing + (expandedSpacing - compactSpacing) * expansion
-
-    // Offset inicial para que el primer disco sea visible (en estante el lomo queda muy a la izquierda)
-    const baseOffset = (1 - expansion) * (coverSize.value * 0.42) + coverSize.value * 0.18
-    // horizontal spread
-    const x = distance * spacing + baseOffset
-
     // Rotation mapping (continuous):
     // expansion=0 => all spines face viewer (-90)
     // expansion=1 => center is spine (-90), right side reveals FRONT (toward 0), left side reveals BACK (toward -180)
@@ -83,9 +74,7 @@ export function useAlbumGallery(itemsRef, opts = {}) {
     const baseSpine = -90
     const maxTurn = 95 // degrees from spine toward front/back (shows front on right, back on left)
     const turn = Math.tanh(distance * 0.78) * maxTurn * expansion
-    // keep center on spine a bit longer for realism
-    const centerHold = (1 - Math.min(abs, 1)) * 6 * expansion * (distance >= 0 ? 1 : -1)
-    const rotateY = baseSpine + turn + centerHold
+    const rotateY = baseSpine + (total.value === 1 ? 90 * expansion : turn)
 
     // depth: push side items back, keep center closer
     const z = -abs * (cfg.compactDepthFactor + (cfg.depthFactor - cfg.compactDepthFactor) * expansion)
@@ -101,7 +90,7 @@ export function useAlbumGallery(itemsRef, opts = {}) {
     const zIndex = 1000 - Math.round(abs * 10)
     const opacity = abs > (cfg.visibleBuffer + 10) ? 0 : 1
 
-    return { x, y, z, rotateY, rotateZ, scale, zIndex, opacity, distance, abs }
+    return { y, z, rotateY, rotateZ, scale, zIndex, opacity, distance, abs }
   }
 
   function getVisibleRange() {
@@ -112,13 +101,62 @@ export function useAlbumGallery(itemsRef, opts = {}) {
     return { start, end }
   }
 
+  // Cada esquina se proyecta en pantalla como (x + dx) * factor.
+  // Resolvemos también la operación inversa para alinear un borde con el vecino.
+  function projectedEdges(t) {
+    const yaw = t.rotateY * Math.PI / 180
+    const tilt = t.rotateZ * Math.PI / 180
+    const half = coverSize.value * t.scale / 2
+    const width = half * (Math.abs(Math.cos(tilt)) + Math.abs(Math.sin(tilt)))
+    const depth = cfg.albumThickness / 2
+    const corners = []
+    for (const u of [-width, width]) {
+      for (const v of [-depth, depth]) {
+        const dx = u * Math.cos(yaw) + v * Math.sin(yaw)
+        const z = t.z - u * Math.sin(yaw) + v * Math.cos(yaw)
+        corners.push({ dx, factor: cfg.perspective / (cfg.perspective - z) })
+      }
+    }
+    return {
+      left: x => Math.min(...corners.map(c => (x + c.dx) * c.factor)),
+      right: x => Math.max(...corners.map(c => (x + c.dx) * c.factor)),
+      alignLeft: edge => Math.max(...corners.map(c => edge / c.factor - c.dx)),
+      alignRight: edge => Math.min(...corners.map(c => edge / c.factor - c.dx))
+    }
+  }
+
   const visibleItems = computed(() => {
     const list = itemsRef.value || []
     if (!list.length) return []
     const { start, end } = getVisibleRange()
     const out = []
     for (let i = start; i <= end; i++) {
-      if (list[i]) out.push({ item: list[i], index: i, transform: getAlbumTransform(i) })
+      out.push({ item: list[i], index: i, transform: getAlbumTransform(i) })
+    }
+    const edges = out.map(entry => projectedEdges(entry.transform))
+    const gap = cfg.compactGap + (cfg.expandedGap - cfg.compactGap) * expansionProgress.value
+    const position = clamp(scrollPosition.value, 0, maxScroll.value)
+    const pivot = Math.floor(position) - start
+    const fraction = position - Math.floor(position)
+
+    // Desplaza el foco hacia el extremo libre al principio y al final del estante.
+    const step = cfg.albumThickness + gap + coverSize.value * expansionProgress.value
+    const margin = viewportWidth.value * 0.34
+    const offset = Math.max(0, margin - (maxScroll.value - position) * step * 0.65)
+      - Math.max(0, margin - position * step * 0.65)
+      + (position - scrollPosition.value) * step
+    const next = edges[pivot + 1]
+    const target = next ? edges[pivot].alignRight(next.left(offset) - gap) : offset
+    out[pivot].transform.x = offset + (target - offset) * fraction
+
+    // Coloca los discos desde el foco hacia ambos lados, sin acumular solapamientos.
+    for (let i = pivot + 1; i < out.length; i++) {
+      const edge = edges[i - 1].right(out[i - 1].transform.x)
+      out[i].transform.x = edges[i].alignLeft(edge + gap)
+    }
+    for (let i = pivot - 1; i >= 0; i--) {
+      const edge = edges[i + 1].left(out[i + 1].transform.x)
+      out[i].transform.x = edges[i].alignRight(edge - gap)
     }
     return out
   })
@@ -362,7 +400,6 @@ export function useAlbumGallery(itemsRef, opts = {}) {
     visibleItems,
     total,
     setExpansion,
-    getAlbumTransform,
     onPointerDown,
     onPointerMove,
     onPointerUp,

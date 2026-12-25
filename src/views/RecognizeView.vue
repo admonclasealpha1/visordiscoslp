@@ -316,12 +316,12 @@ const runRecognition = async () => {
   letter-spacing: 0.04em;
   text-transform: uppercase;
   font-size: 0.8rem;
-  color: #6b7280;
+  color: var(--muted, #6b7280);
   margin: 0 0 0.25rem;
 }
 .muted {
   margin: 0;
-  color: #6b7280;
+  color: var(--muted, #6b7280);
 }
 .controls {
   display: flex;
@@ -331,7 +331,7 @@ const runRecognition = async () => {
 }
 button {
   border: 1px solid #0ea5e9;
-  background: #0ea5e9;
+  background: var(--action-bg, #0ea5e9);
   color: #fff;
   border-radius: 10px;
   padding: 0.65rem 1rem;
@@ -339,8 +339,8 @@ button {
   cursor: pointer;
 }
 .card {
-  background: #ffffff;
-  border: 1px solid #e5e7eb;
+  background: var(--panel-bg, #ffffff);
+  border: 1px solid var(--panel-border, #e5e7eb);
   border-radius: 12px;
   padding: 1rem;
   box-shadow: 0 8px 25px rgba(15, 23, 42, 0.05);
@@ -356,16 +356,16 @@ button {
 }
 .cam-preview {
   margin-top: 0.75rem;
-  border: 1px solid #dbeafe;
+  border: 1px solid var(--blue-border, #dbeafe);
   border-radius: 12px;
   padding: 0.75rem;
-  background: #fff;
+  background: var(--panel-bg, #fff);
 }
 .cam-video {
   width: 100%;
   max-width: 420px;
   border-radius: 12px;
-  border: 1px solid #cbd5e1;
+  border: 1px solid var(--input-border, #cbd5e1);
 }
 .cam-actions {
   display: flex;
@@ -382,8 +382,8 @@ button {
   margin-top: 0.5rem;
 }
 .track-match {
-  background: #ecfeff;
-  border: 1px solid #bae6fd;
+  background: var(--tint, #ecfeff);
+  border: 1px solid var(--blue-border, #bae6fd);
   border-radius: 8px;
   padding: 0.35rem 0.5rem;
 }
@@ -393,15 +393,15 @@ button {
   font-size: 0.75rem;
   text-transform: uppercase;
   letter-spacing: 0.03em;
-  background: #0ea5e9;
+  background: var(--action-bg, #0ea5e9);
   color: #fff;
   border-radius: 999px;
   padding: 0.1rem 0.45rem;
 }
 .alert.error {
-  background: #fef2f2;
-  border: 1px solid #fecdd3;
-  color: #b91c1c;
+  background: var(--danger-bg, #fef2f2);
+  border: 1px solid var(--danger-border, #fecdd3);
+  color: var(--danger, #b91c1c);
   padding: 0.75rem;
   border-radius: 10px;
 }

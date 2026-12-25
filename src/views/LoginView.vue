@@ -57,12 +57,12 @@ const handleSubmit = async () => {
   min-height: 100vh;
   display: grid;
   place-items: center;
-  background: #f5f7fb;
+  background: var(--page-bg, #f5f7fb);
   padding: 1rem;
 }
 .panel {
-  background: #fff;
-  border: 1px solid #e5e7eb;
+  background: var(--panel-bg, #fff);
+  border: 1px solid var(--panel-border, #e5e7eb);
   border-radius: 14px;
   padding: 1.5rem;
   width: 100%;
@@ -70,7 +70,7 @@ const handleSubmit = async () => {
   box-shadow: 0 10px 35px rgba(15, 23, 42, 0.1);
 }
 .muted {
-  color: #6b7280;
+  color: var(--muted, #6b7280);
   margin: 0 0 1rem;
 }
 form {
@@ -82,14 +82,14 @@ label {
   gap: 0.35rem;
 }
 input {
-  border: 1px solid #d1d5db;
+  border: 1px solid var(--input-border, #d1d5db);
   border-radius: 10px;
   padding: 0.65rem 0.75rem;
   font-size: 1rem;
 }
 button {
   border: 1px solid #0ea5e9;
-  background: #0ea5e9;
+  background: var(--action-bg, #0ea5e9);
   color: #fff;
   border-radius: 10px;
   padding: 0.65rem 1rem;
@@ -98,13 +98,13 @@ button {
 }
 .ghost {
   background: transparent;
-  color: #0ea5e9;
-  border: 1px solid #cfeefd;
+  color: var(--brass, #0ea5e9);
+  border: 1px solid var(--blue-border, #cfeefd);
 }
 .alert.error {
-  background: #fef2f2;
-  border: 1px solid #fecdd3;
-  color: #b91c1c;
+  background: var(--danger-bg, #fef2f2);
+  border: 1px solid var(--danger-border, #fecdd3);
+  color: var(--danger, #b91c1c);
   padding: 0.65rem;
   border-radius: 10px;
 }

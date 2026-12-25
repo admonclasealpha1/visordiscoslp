@@ -503,7 +503,7 @@ restoreState()
   letter-spacing: 0.04em;
   text-transform: uppercase;
   font-size: 0.8rem;
-  color: #6b7280;
+  color: var(--muted, #6b7280);
   margin: 0 0 0.25rem;
   display: flex;
   align-items: center;
@@ -514,18 +514,18 @@ restoreState()
   font-size: 0.75rem;
   text-transform: none;
   letter-spacing: 0;
-  color: #111827;
-  background: #e0f2fe;
-  border: 1px solid #bae6fd;
+  color: var(--paper, #111827);
+  background: var(--tint, #e0f2fe);
+  border: 1px solid var(--blue-border, #bae6fd);
   border-radius: 999px;
   padding: 0.15rem 0.5rem;
 }
 .muted {
-  color: #6b7280;
+  color: var(--muted, #6b7280);
 }
 .card {
-  background: #ffffff;
-  border: 1px solid #e5e7eb;
+  background: var(--panel-bg, #ffffff);
+  border: 1px solid var(--panel-border, #e5e7eb);
   border-radius: 14px;
   padding: 1rem;
   box-shadow: 0 10px 25px rgba(15, 23, 42, 0.07);
@@ -540,17 +540,17 @@ input[type='search'] {
   flex: 1;
   min-width: 220px;
   padding: 0.65rem 0.75rem;
-  border: 1px solid #d1d5db;
+  border: 1px solid var(--input-border, #d1d5db);
   border-radius: 10px;
 }
 select {
   padding: 0.55rem 0.65rem;
-  border: 1px solid #d1d5db;
+  border: 1px solid var(--input-border, #d1d5db);
   border-radius: 10px;
 }
 button {
   border: 1px solid #0ea5e9;
-  background: #0ea5e9;
+  background: var(--action-bg, #0ea5e9);
   color: #fff;
   border-radius: 10px;
   padding: 0.65rem 1rem;
@@ -559,13 +559,13 @@ button {
 }
 .ghost {
   background: transparent;
-  color: #0ea5e9;
-  border: 1px solid #cfeefd;
+  color: var(--brass, #0ea5e9);
+  border: 1px solid var(--blue-border, #cfeefd);
 }
 .ghost.danger {
-  border-color: #fecdd3;
-  color: #b91c1c;
-  background: #fff5f5;
+  border-color: var(--danger-border, #fecdd3);
+  color: var(--danger, #b91c1c);
+  background: var(--danger-bg, #fff5f5);
 }
 .results {
   display: grid;
@@ -589,8 +589,8 @@ button {
   height: 88px;
   object-fit: cover;
   border-radius: 10px;
-  border: 1px solid #e5e7eb;
-  background: #fff;
+  border: 1px solid var(--panel-border, #e5e7eb);
+  background: var(--panel-bg, #fff);
 }
 .answer {
   margin-top: 1rem;
@@ -598,9 +598,9 @@ button {
 .filelist {
   margin-top: 0.6rem;
   padding: 0.5rem 0.75rem;
-  border: 1px dashed #cbd5e1;
+  border: 1px dashed var(--input-border, #cbd5e1);
   border-radius: 10px;
-  background: #f8fafc;
+  background: var(--subtle-bg, #f8fafc);
 }
 .thumb-grid {
   display: grid;
@@ -614,28 +614,28 @@ button {
   height: 120px;
   object-fit: cover;
   border-radius: 10px;
-  border: 1px solid #e5e7eb;
-  background: #fff;
+  border: 1px solid var(--panel-border, #e5e7eb);
+  background: var(--panel-bg, #fff);
 }
 .recognized-preview {
   margin-top: 0.75rem;
-  border: 1px solid #e5e7eb;
+  border: 1px solid var(--panel-border, #e5e7eb);
   border-radius: 12px;
   padding: 0.75rem 1rem;
-  background: #fff;
+  background: var(--panel-bg, #fff);
 }
 .cam-preview {
   margin-top: 0.75rem;
-  border: 1px solid #dbeafe;
+  border: 1px solid var(--blue-border, #dbeafe);
   border-radius: 12px;
   padding: 0.75rem;
-  background: #fff;
+  background: var(--panel-bg, #fff);
 }
 .cam-video {
   width: 100%;
   max-width: 420px;
   border-radius: 12px;
-  border: 1px solid #cbd5e1;
+  border: 1px solid var(--input-border, #cbd5e1);
 }
 .cam-actions {
   display: flex;
@@ -653,7 +653,7 @@ button {
   padding: 1rem;
 }
 .modal {
-  background: #fff;
+  background: var(--panel-bg, #fff);
   border-radius: 16px;
   padding: 1rem;
   max-width: 720px;
@@ -678,14 +678,14 @@ button {
   max-height: 75vh;
   object-fit: contain;
   border-radius: 12px;
-  border: 1px solid #e5e7eb;
-  background: #f8fafc;
+  border: 1px solid var(--panel-border, #e5e7eb);
+  background: var(--subtle-bg, #f8fafc);
 }
 .tracks details {
   margin-top: 0.5rem;
 }
 .track-match {
-  background: #fef9c3;
+  background: var(--highlight-bg, #fef9c3);
   border-radius: 8px;
   padding: 0.25rem 0.5rem;
 }
@@ -701,15 +701,15 @@ button {
   border-radius: 999px;
 }
 .alert.error {
-  background: #fef2f2;
-  border: 1px solid #fecdd3;
-  color: #b91c1c;
+  background: var(--danger-bg, #fef2f2);
+  border: 1px solid var(--danger-border, #fecdd3);
+  color: var(--danger, #b91c1c);
   padding: 0.75rem;
   border-radius: 10px;
 }
 .empty {
   text-align: center;
-  color: #6b7280;
+  color: var(--muted, #6b7280);
   padding: 1rem 0;
 }
 </style>

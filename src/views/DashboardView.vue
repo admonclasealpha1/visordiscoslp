@@ -118,12 +118,12 @@ const rejectInvite = async (inviteId) => {
   letter-spacing: 0.04em;
   text-transform: uppercase;
   font-size: 0.8rem;
-  color: #6b7280;
+  color: var(--muted, #6b7280);
   margin: 0 0 0.25rem;
 }
 .muted {
   margin: 0;
-  color: #6b7280;
+  color: var(--muted, #6b7280);
 }
 .cards {
   display: grid;
@@ -132,8 +132,8 @@ const rejectInvite = async (inviteId) => {
   margin-bottom: 1rem;
 }
 .stat {
-  background: #f8fafc;
-  border: 1px solid #e5e7eb;
+  background: var(--subtle-bg, #f8fafc);
+  border: 1px solid var(--panel-border, #e5e7eb);
   border-radius: 12px;
   padding: 1rem;
 }
@@ -147,8 +147,8 @@ const rejectInvite = async (inviteId) => {
   gap: 0.75rem;
 }
 .card {
-  background: #ffffff;
-  border: 1px solid #e5e7eb;
+  background: var(--panel-bg, #ffffff);
+  border: 1px solid var(--panel-border, #e5e7eb);
   border-radius: 12px;
   padding: 1rem;
   box-shadow: 0 8px 25px rgba(15, 23, 42, 0.05);
@@ -173,9 +173,9 @@ const rejectInvite = async (inviteId) => {
   flex-wrap: wrap;
   align-items: center;
   padding: 0.85rem;
-  border: 1px solid #e5e7eb;
+  border: 1px solid var(--panel-border, #e5e7eb);
   border-radius: 10px;
-  background: #f8fafc;
+  background: var(--subtle-bg, #f8fafc);
 }
 .invite-actions {
   display: flex;

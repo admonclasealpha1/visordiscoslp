@@ -35,8 +35,8 @@ const stageStyle = computed(() => ({
 
 const hint = computed(() => {
   if (isPinching.value) return 'Ajustando apertura…'
-  if (expansionProgress.value < 0.15) return 'Pellizca con dos dedos para abrir la colección. Arrastra para explorar.'
-  return 'Arrastra para explorar: a la derecha verás portadas frontales y a la izquierda carátulas traseras. Toca para abrir la ficha.'
+  if (expansionProgress.value < 0.15) return 'Pellizca o ajusta la apertura para ver las portadas.'
+  return 'Arrastra para explorar y selecciona un disco para ver su ficha.'
 })
 
 function onSelect(item, index) {
@@ -60,7 +60,7 @@ defineExpose({ closeDetail: gallery.closeDetail, selectedAlbum: gallery.selected
       </div>
       <div class="album-gallery3d__counter">
         <span class="album-gallery3d__counter-dot"></span>
-        {{ Math.round(scrollPosition) + 1 }} / {{ total }}
+        {{ Math.min(total, Math.max(1, Math.round(scrollPosition) + 1)) }} / {{ total }}
       </div>
     </div>
 
@@ -106,4 +106,3 @@ defineExpose({ closeDetail: gallery.closeDetail, selectedAlbum: gallery.selected
     </div>
   </div>
 </template>
-late>

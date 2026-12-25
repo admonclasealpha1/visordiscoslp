@@ -158,16 +158,16 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-main {max-width:850px;margin:auto;padding:1.5rem;color:#142f36;overflow-wrap:anywhere}
+main {max-width:850px;margin:auto;padding:1.5rem;color:var(--paper, #142f36);overflow-wrap:anywhere}
 nav {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap}
 h1 {font-size:clamp(2rem,5vw,3rem);line-height:1.1;margin:0;letter-spacing:-.04em}
-.kicker {margin:2rem 0 .5rem;color:#11655d;font-weight:700;letter-spacing:.18em}
+.kicker {margin:2rem 0 .5rem;color:var(--teal-text, #11655d);font-weight:700;letter-spacing:.18em}
 h2 {margin:0 0 1rem;font-size:1.25rem}
-section {background:white;border:1px solid #d9e4e7;border-radius:16px;padding:1.3rem;margin:1rem 0}
+section {background:var(--panel-bg, white);border:1px solid var(--panel-border, #d9e4e7);border-radius:16px;padding:1.3rem;margin:1rem 0}
 .grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:.7rem}
-.grid div {background:#f1f6f7;border-radius:9px;padding:.85rem}
+.grid div {background:var(--subtle-bg, #f1f6f7);border-radius:9px;padding:.85rem}
 b {display:block}
-.ok,a {color:#11655d}
+.ok,a {color:var(--teal-text, #11655d)}
 button {background:#11655d;border:0;border-radius:9px;color:white;padding:.8rem 1rem;font:inherit;cursor:pointer;margin:.25rem .5rem .25rem 0}
 button:disabled {background:#667782;cursor:default}
 small {display:block;margin-top:.65rem}

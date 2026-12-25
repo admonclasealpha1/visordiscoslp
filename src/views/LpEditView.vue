@@ -6,6 +6,8 @@ import { useLpStore } from '@/stores/lp'
 import { useCollectionStore } from '@/stores/collections'
 import { useShareStore } from '@/stores/share'
 import { auth } from '@/services/firebase'
+import CatalogField from '@/components/CatalogField.vue'
+import { rankedTerms } from '@/services/catalogSuggestions'
 import PlayCount from '@/components/PlayCount.vue'
 import { formats, identifyFormat, normalizeLp } from '@/services/lpFields'
 import { extractMetadataFromImages, buildFingerprint } from '@/services/vision'
@@ -13,7 +15,16 @@ import { extractMetadataFromImages, buildFingerprint } from '@/services/vision'
 const route = useRoute()
 const router = useRouter()
 const lpStore = useLpStore()
-const { items } = storeToRefs(lpStore)
+const { catalog: items } = storeToRefs(lpStore)
+const fields = ['artist', 'label', 'country', 'vinylColor', 'coverState', 'locationColor']
+const suggestions = computed(() => Object.fromEntries(
+  fields.map(field => [field, rankedTerms(items.value, field)])
+))
+const showAllColors = ref(false)
+const locationColors = computed(() => {
+  const colors = suggestions.value.locationColor
+  return showAllColors.value ? colors : colors.slice(0, 8)
+})
 const collectionStore = useCollectionStore()
 const { items: collectionItems, loading: collectionsLoading } = storeToRefs(collectionStore)
 const shareStore = useShareStore()
@@ -319,9 +330,9 @@ const loadLp = async () => {
 }
 
 onMounted(() => {
-  if (!lpStore.items.length) {
-    lpStore.fetchAll()
-  }
+  lpStore.ensureCatalog().catch(() => {
+    console.warn('No se pudieron cargar las sugerencias del catálogo.')
+  })
   if (!collectionItems.value.length) {
     collectionStore.fetchAll()
   }
@@ -1652,10 +1663,8 @@ const printLabel = () => {
             <span>Álbum</span>
             <input v-model="form.album" type="text" placeholder="Ej: 50 Great Music Treasures" />
           </label>
-          <label>
-            <span>Artista</span>
-            <input v-model="form.artist" type="text" placeholder="Ej: Various Artists" />
-          </label>
+          <CatalogField v-model="form.artist" field="artist" label="Artista"
+            placeholder="Ej: Various Artists" :options="suggestions.artist" />
           <label>
             <span>Número de catálogo</span>
             <input v-model="form.catalogNumber" type="text" placeholder="ADS-2" />
@@ -1664,10 +1673,8 @@ const printLabel = () => {
             <span>ID original</span>
             <input v-model="form.originalId" type="text" placeholder="LP032" />
           </label>
-          <label>
-            <span>Label</span>
-            <input v-model="form.label" type="text" placeholder="All Disc" />
-          </label>
+          <CatalogField v-model="form.label" field="label" label="Label"
+            placeholder="All Disc" :options="suggestions.label" />
           <label v-if="!isNew" class="full">
             <span>Compartido con</span>
             <div class="tag-list" v-if="sharedMemberOptions.length > 1">
@@ -1727,6 +1734,19 @@ const printLabel = () => {
               <button v-if="form.locationColor" type="button" class="ghost" @click="form.locationColor = ''">Quitar</button>
               <button v-else type="button" class="ghost" @click="form.locationColor = '#000000'">Usar negro</button>
             </div>
+            <div v-if="locationColors.length" class="location-palette" role="group" aria-label="Colores de ubicación más usados">
+              <span class="muted small">Más usados</span>
+              <button v-for="{ value, count } in locationColors" :key="value" type="button"
+                :style="{ backgroundColor: value }" class="location-swatch"
+                :aria-pressed="form.locationColor?.toUpperCase() === value"
+                :aria-label="`${value}, ${count} ${count === 1 ? 'disco' : 'discos'}`"
+                :title="`${value} · ${count} ${count === 1 ? 'disco' : 'discos'}`"
+                @click="form.locationColor = value"></button>
+              <button v-if="suggestions.locationColor.length > 8" type="button" class="ghost"
+                :aria-expanded="showAllColors" @click="showAllColors = !showAllColors">
+                {{ showAllColors ? 'Ver menos' : 'Ver todos' }}
+              </button>
+            </div>
           </div>
           <PlayCount :lp-id="lpId" />
           <label>
@@ -1748,10 +1768,8 @@ const printLabel = () => {
             <span>Matrix / Runout</span>
             <input v-model="form.matrixRunout" type="text" placeholder="Grabado en el surco" />
           </label>
-          <label>
-            <span>País</span>
-            <input v-model="form.country" type="text" placeholder="Estados Unidos" />
-          </label>
+          <CatalogField v-model="form.country" field="country" label="País"
+            placeholder="Estados Unidos" :options="suggestions.country" />
           <label>
             <span>Año</span>
             <input v-model="form.year" type="text" placeholder="1964" />
@@ -1794,18 +1812,14 @@ const printLabel = () => {
             <span>Edición</span>
             <input v-model="form.edition" type="text" placeholder="Stereo 33..." />
           </label>
-          <label>
-            <span>Color vinilo</span>
-            <input v-model="form.vinylColor" type="text" placeholder="Negro" />
-          </label>
+          <CatalogField v-model="form.vinylColor" field="vinylColor" label="Color vinilo"
+            placeholder="Negro" :options="suggestions.vinylColor" />
           <label>
             <span>Peso</span>
             <input v-model="form.weight" type="text" placeholder="Standard" />
           </label>
-          <label>
-            <span>Estado tapa</span>
-            <input v-model="form.coverState" type="text" placeholder="Bueno" />
-          </label>
+          <CatalogField v-model="form.coverState" field="coverState" label="Estado tapa"
+            placeholder="Bueno" :options="suggestions.coverState" />
           <label>
             <span>Estado disco</span>
             <input v-model="form.recordState" type="text" placeholder="VG+" />
@@ -2056,11 +2070,11 @@ const printLabel = () => {
   padding: 2.5rem 1.5rem 3rem;
 }
 select {
-  border: 1px solid #d1d5db;
+  border: 1px solid var(--input-border, #d1d5db);
   border-radius: 10px;
   padding: 0.55rem 0.65rem;
   font-size: 1rem;
-  background: #fff;
+  background: var(--input-bg, #fff);
 }
 .page__header {
   display: flex;
@@ -2073,7 +2087,7 @@ select {
   letter-spacing: 0.04em;
   text-transform: uppercase;
   font-size: 0.8rem;
-  color: #6b7280;
+  color: var(--muted, #6b7280);
   margin: 0 0 0.25rem;
 }
 h1 {
@@ -2081,7 +2095,7 @@ h1 {
 }
 .muted {
   margin: 0;
-  color: #6b7280;
+  color: var(--muted, #6b7280);
 }
 .actions {
   display: flex;
@@ -2098,7 +2112,7 @@ h1 {
 }
 button {
   border: 1px solid #0ea5e9;
-  background: #0ea5e9;
+  background: var(--action-bg, #0ea5e9);
   color: #fff;
   border-radius: 10px;
   padding: 0.65rem 1rem;
@@ -2116,13 +2130,13 @@ button:hover:not(:disabled) {
 }
 .ghost {
   background: transparent;
-  color: #0ea5e9;
-  border: 1px solid #cfeefd;
+  color: var(--brass, #0ea5e9);
+  border: 1px solid var(--blue-border, #cfeefd);
 }
 .ghost.danger {
-  border-color: #fecdd3;
-  color: #b91c1c;
-  background: #fff5f5;
+  border-color: var(--danger-border, #fecdd3);
+  color: var(--danger, #b91c1c);
+  background: var(--danger-bg, #fff5f5);
 }
 .layout {
   display: grid;
@@ -2130,8 +2144,8 @@ button:hover:not(:disabled) {
   margin-top: 1.5rem;
 }
 .card {
-  background: #ffffff;
-  border: 1px solid #e5e7eb;
+  background: var(--panel-bg, #ffffff);
+  border: 1px solid var(--panel-border, #e5e7eb);
   border-radius: 16px;
   padding: 1.25rem;
   box-shadow: 0 14px 35px rgba(15, 23, 42, 0.06);
@@ -2147,8 +2161,8 @@ button:hover:not(:disabled) {
   padding: 0.25rem 0.25rem 0.25rem 0.5rem;
 }
 .card.accent {
-  background: #f0f9ff;
-  border-color: #bae6fd;
+  background: var(--tint, #f0f9ff);
+  border-color: var(--blue-border, #bae6fd);
 }
 .recognition-header {
   display: flex;
@@ -2166,9 +2180,9 @@ button:hover:not(:disabled) {
 .recognized {
   margin-top: 0.85rem;
   padding: 0.85rem 1rem;
-  border: 1px solid #dbeafe;
+  border: 1px solid var(--blue-border, #dbeafe);
   border-radius: 12px;
-  background: #fff;
+  background: var(--panel-bg, #fff);
   display: grid;
   gap: 0.75rem;
 }
@@ -2189,9 +2203,9 @@ button:hover:not(:disabled) {
 .selected-files {
   margin-top: 0.6rem;
   padding: 0.5rem 0.75rem;
-  border: 1px dashed #cbd5e1;
+  border: 1px dashed var(--input-border, #cbd5e1);
   border-radius: 10px;
-  background: #f8fafc;
+  background: var(--subtle-bg, #f8fafc);
 }
 .selected-header {
   display: flex;
@@ -2213,21 +2227,21 @@ button:hover:not(:disabled) {
   align-items: start;
   padding: 0.5rem;
   border-radius: 10px;
-  border: 1px solid #e5e7eb;
-  background: #fff;
+  border: 1px solid var(--panel-border, #e5e7eb);
+  background: var(--panel-bg, #fff);
 }
 .recognition-thumb {
   width: 96px;
   height: 96px;
   object-fit: cover;
   border-radius: 8px;
-  border: 1px solid #e5e7eb;
-  background: #f8fafc;
+  border: 1px solid var(--panel-border, #e5e7eb);
+  background: var(--subtle-bg, #f8fafc);
 }
 .recognition-meta .name {
   margin: 0;
   font-size: 0.9rem;
-  color: #0f172a;
+  color: var(--paper, #0f172a);
   word-break: break-word;
 }
 .recognition-actions {
@@ -2241,20 +2255,20 @@ button:hover:not(:disabled) {
   padding-left: 1rem;
 }
 .selected-files li {
-  color: #0f172a;
+  color: var(--paper, #0f172a);
 }
 .cam-preview {
   margin-top: 0.75rem;
-  border: 1px solid #dbeafe;
+  border: 1px solid var(--blue-border, #dbeafe);
   border-radius: 12px;
   padding: 0.75rem;
-  background: #fff;
+  background: var(--panel-bg, #fff);
 }
 .cam-video {
   width: 100%;
   max-width: 420px;
   border-radius: 12px;
-  border: 1px solid #cbd5e1;
+  border: 1px solid var(--input-border, #cbd5e1);
 }
 .cam-actions {
   display: flex;
@@ -2287,7 +2301,7 @@ button:hover:not(:disabled) {
   padding: 1rem;
 }
 .modal {
-  background: #fff;
+  background: var(--panel-bg, #fff);
   border-radius: 16px;
   padding: 1rem;
   max-width: 720px;
@@ -2313,8 +2327,8 @@ button:hover:not(:disabled) {
   max-height: 75vh;
   object-fit: contain;
   border-radius: 12px;
-  border: 1px solid #e5e7eb;
-  background: #f8fafc;
+  border: 1px solid var(--panel-border, #e5e7eb);
+  background: var(--subtle-bg, #f8fafc);
 }
 .edit-preview {
   width: auto;
@@ -2322,8 +2336,8 @@ button:hover:not(:disabled) {
   height: auto;
   max-height: 360px;
   border-radius: 12px;
-  border: 1px solid #e5e7eb;
-  background: #f8fafc;
+  border: 1px solid var(--panel-border, #e5e7eb);
+  background: var(--subtle-bg, #f8fafc);
   display: block;
 }
 .edit-container {
@@ -2369,9 +2383,9 @@ button:hover:not(:disabled) {
 .duplicates {
   margin-top: 0.9rem;
   padding: 0.85rem 1rem;
-  border: 1px dashed #cbd5e1;
+  border: 1px dashed var(--input-border, #cbd5e1);
   border-radius: 12px;
-  background: #f8fafc;
+  background: var(--subtle-bg, #f8fafc);
 }
 .duplicate-list {
   display: flex;
@@ -2380,18 +2394,18 @@ button:hover:not(:disabled) {
   margin-top: 0.4rem;
 }
 .tag {
-  background: #eef2ff;
-  color: #4338ca;
+  background: var(--tag-bg, #eef2ff);
+  color: var(--tag-text, #4338ca);
   border-radius: 999px;
   padding: 0.35rem 0.7rem;
   font-size: 0.9rem;
-  border: 1px solid #e0e7ff;
+  border: 1px solid var(--tag-border, #e0e7ff);
   display: inline-block;
 }
 .tag--location {
-  background: #ecfdf3;
-  color: #166534;
-  border-color: #bbf7d0;
+  background: var(--success-bg, #ecfdf3);
+  color: var(--success, #166534);
+  border-color: var(--success-border, #bbf7d0);
 }
 .tag-list {
   display: flex;
@@ -2409,7 +2423,25 @@ label {
   flex-direction: column;
   gap: 0.35rem;
   font-size: 0.95rem;
-  color: #0f172a;
+  color: var(--paper, #0f172a);
+}
+.location-palette {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .55rem;
+  margin: .65rem 0;
+}
+.location-palette .location-swatch {
+  width: 1.8rem;
+  height: 1.8rem;
+  border-radius: 50%;
+  padding: 0;
+  border: 1px solid var(--input-border, #0f172a33);
+}
+.location-swatch[aria-pressed="true"], .location-swatch:focus-visible {
+  outline: 2px solid #0284c7;
+  outline-offset: 2px;
 }
 .inline-field {
   display: flex;
@@ -2419,12 +2451,12 @@ label {
 }
 input,
 textarea {
-  border: 1px solid #d1d5db;
+  border: 1px solid var(--input-border, #d1d5db);
   border-radius: 10px;
   padding: 0.65rem 0.75rem;
   font-size: 1rem;
   transition: border-color 0.2s ease, box-shadow 0.2s ease;
-  background: #fff;
+  background: var(--input-bg, #fff);
 }
 input:focus,
 textarea:focus {
@@ -2462,14 +2494,14 @@ textarea:focus {
   grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
   gap: 0.5rem;
   padding: 0.75rem;
-  border: 1px solid #e5e7eb;
+  border: 1px solid var(--panel-border, #e5e7eb);
   border-radius: 12px;
-  background: #f8fafc;
+  background: var(--subtle-bg, #f8fafc);
   align-items: end;
 }
 .tracklist li.drag-over .track-row {
-  border-color: #93c5fd;
-  background: #eff6ff;
+  border-color: var(--blue-border, #93c5fd);
+  background: var(--tint, #eff6ff);
 }
 .track-actions {
   display: flex;
@@ -2493,9 +2525,9 @@ textarea:focus {
   grid-column: span 2;
 }
 .track-row button.danger {
-  border-color: #fecdd3;
-  color: #b91c1c;
-  background: #fff5f5;
+  border-color: var(--danger-border, #fecdd3);
+  color: var(--danger, #b91c1c);
+  background: var(--danger-bg, #fff5f5);
 }
 .track-line {
   display: flex;
@@ -2506,7 +2538,7 @@ textarea:focus {
   display: inline-flex;
   align-items: center;
   gap: 0.35rem;
-  color: #111827;
+  color: var(--paper, #111827);
 }
 .dot {
   width: 6px;
@@ -2519,28 +2551,28 @@ textarea:focus {
   display: flex;
   gap: 0.5rem;
   flex-wrap: wrap;
-  color: #111827;
+  color: var(--paper, #111827);
 }
 .composer {
-  color: #6b7280;
+  color: var(--muted, #6b7280);
 }
 .track-notes {
   margin: 0.15rem 0 0;
-  color: #6b7280;
+  color: var(--muted, #6b7280);
   font-size: 0.95rem;
 }
 .scan-container {
   margin-top: 0.35rem;
-  border: 1px solid #e5e7eb;
+  border: 1px solid var(--panel-border, #e5e7eb);
   border-radius: 12px;
   padding: 0.5rem;
-  background: #f8fafc;
+  background: var(--subtle-bg, #f8fafc);
 }
 .scan-video {
   width: 100%;
   max-width: 360px;
   border-radius: 10px;
-  border: 1px solid #cbd5e1;
+  border: 1px solid var(--input-border, #cbd5e1);
 }
 .upload-grid {
   display: grid;
@@ -2555,10 +2587,10 @@ textarea:focus {
   margin-top: 0.75rem;
 }
 .upload {
-  border: 1px dashed #cbd5e1;
+  border: 1px dashed var(--input-border, #cbd5e1);
   border-radius: 12px;
   padding: 0.85rem;
-  background: #f8fafc;
+  background: var(--subtle-bg, #f8fafc);
 }
 .extra-images {
   margin-top: 1rem;
@@ -2591,9 +2623,9 @@ textarea:focus {
   width: 28px;
   height: 28px;
   border-radius: 999px;
-  border: 1px solid #fecdd3;
-  background: #fff5f5;
-  color: #b91c1c;
+  border: 1px solid var(--danger-border, #fecdd3);
+  background: var(--danger-bg, #fff5f5);
+  color: var(--danger, #b91c1c);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -2610,7 +2642,7 @@ textarea:focus {
   max-height: 180px;
   object-fit: cover;
   border-radius: 10px;
-  border: 1px solid #e5e7eb;
+  border: 1px solid var(--panel-border, #e5e7eb);
   display: block;
 }
 .label-row {
@@ -2618,12 +2650,12 @@ textarea:focus {
   justify-content: space-between;
   align-items: center;
   margin-bottom: 0.4rem;
-  color: #0f172a;
+  color: var(--paper, #0f172a);
   font-weight: 600;
 }
 .label-row a {
   font-size: 0.9rem;
-  color: #0ea5e9;
+  color: var(--brass, #0ea5e9);
 }
 .muted.small {
   font-size: 0.9rem;
@@ -2635,24 +2667,24 @@ textarea:focus {
   font-weight: 600;
 }
 .error-text {
-  color: #b91c1c;
+  color: var(--danger, #b91c1c);
 }
 .alert.inline {
   margin-top: 0.4rem;
 }
 .alert.error {
-  background: #fef2f2;
-  border: 1px solid #fecdd3;
-  color: #b91c1c;
+  background: var(--danger-bg, #fef2f2);
+  border: 1px solid var(--danger-border, #fecdd3);
+  color: var(--danger, #b91c1c);
 }
 .alert.success {
-  background: #ecfdf3;
-  border: 1px solid #bbf7d0;
-  color: #15803d;
+  background: var(--success-bg, #ecfdf3);
+  border: 1px solid var(--success-border, #bbf7d0);
+  color: var(--success, #15803d);
 }
 .empty {
   text-align: center;
-  color: #6b7280;
+  color: var(--muted, #6b7280);
   padding: 2rem 0;
 }
 

@@ -53,6 +53,19 @@ const codeStyle = computed(() => {
   }
 })
 
+const spineCodeStyle = computed(() => {
+  const color = props.item.locationColor?.trim()
+  if (!/^#[0-9a-f]{6}$/i.test(color)) return codeStyle.value
+
+  // Compara el contraste de negro y blanco con la luminancia del color guardado.
+  const [r, g, b] = color.slice(1).match(/../g).map(hex => {
+    const channel = parseInt(hex, 16) / 255
+    return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4
+  })
+  const luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b
+  return { background: color, color: luminance > 0.179 ? '#000' : '#fff' }
+})
+
 const rootStyle = computed(() => {
   const t = props.transform
   return {
@@ -116,7 +129,7 @@ const showSpineText = computed(() => true)
         <div class="album3d__spine-inner">
           <span class="album3d__spine-artist" :title="item.artist">{{ spineArtist }}</span>
           <span class="album3d__spine-title" :title="item.title">{{ spineTitle }}</span>
-          <span class="album3d__spine-code" :style="codeStyle" :title="`Código: ${codeLabel}`">{{ codeLabel }}</span>
+          <span class="album3d__spine-code" :style="spineCodeStyle" :title="`Código: ${codeLabel}`">{{ codeLabel }}</span>
         </div>
       </div>
 

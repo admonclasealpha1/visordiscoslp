@@ -5,9 +5,9 @@ export const galleryConfig = {
   coverSizeMobile: 260,
   albumThickness: 30,
 
-  // Spacing
-  compactSpacing: 34,
-  expandedSpacing: 132,
+  // Visible gap between projected album edges (CSS pixels)
+  compactGap: 10,
+  expandedGap: 24,
 
   // Rotation / depth
   maxRotation: 62, // degrees away from spine at edges when expanded
