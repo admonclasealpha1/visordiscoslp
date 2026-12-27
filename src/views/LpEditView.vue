@@ -195,13 +195,15 @@ const sequenceNumber = computed(() => {
 })
 
 const sectionsOpen = reactive({
-  general: false,
+  recognition: isNew.value,
+  general: !isNew.value,
   tracks: false,
   photos: false,
 })
 
 const toggleSection = (key) => {
   sectionsOpen[key] = !sectionsOpen[key]
+  if (key === 'recognition' && !sectionsOpen.recognition) stopRecognitionCamera()
 }
 const selectionStyle = computed(() => {
   const minDim = Math.min(previewWidth.value || 0, previewHeight.value || 0)
@@ -841,7 +843,7 @@ const runRecognition = async () => {
     if (suggested) {
       success.value = `Sugerencias aplicadas a ${suggested} imágenes.`
     }
-    duplicateMatches.value = data.fingerprint ? await lpStore.findDuplicates(data.fingerprint) : []
+    duplicateMatches.value = await lpStore.findDuplicates(data.fingerprint, lpId.value)
   } catch (err) {
     recognitionError.value = err.message || 'No se pudo extraer información de la imagen.'
   } finally {
@@ -1373,6 +1375,20 @@ const printLabel = () => {
       </div>
       <div class="actions">
         <button class="ghost" type="button" @click="goBack">Volver</button>
+        <button
+          v-if="!isNew"
+          class="ghost recognition-toggle"
+          type="button"
+          :disabled="loading || saving || deleting"
+          :aria-expanded="sectionsOpen.recognition"
+          aria-controls="lp-recognition"
+          @click="toggleSection('recognition')"
+        >
+          <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round">
+            <path d="M10 4 12.5 11 19 13.5 12.5 16 10 23 7.5 16 1 13.5 7.5 11Z M19 1 20 4 23 5 20 6 19 9 18 6 15 5 18 4Z"/>
+          </svg>
+          {{ sectionsOpen.recognition ? 'Ocultar IA' : 'Reconocer con IA' }}
+        </button>
         <button v-if="!isNew && isOwner" class="ghost" type="button" :disabled="saving || loading" @click="openShareModal">
           Compartir LP
         </button>
@@ -1393,7 +1409,7 @@ const printLabel = () => {
 
     <section v-if="loading" class="empty">Cargando datos del LP...</section>
     <section v-else class="layout">
-      <div class="card accent">
+      <div v-show="sectionsOpen.recognition" id="lp-recognition" class="card accent">
         <div class="recognition-header">
           <div>
             <h2>Reconocimiento asistido</h2>
@@ -2095,6 +2111,7 @@ select {
 }
 .actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 0.5rem;
   align-items: center;
 }
@@ -2159,6 +2176,14 @@ button:hover:not(:disabled) {
 .card.accent {
   background: var(--tint, #f0f9ff);
   border-color: var(--blue-border, #bae6fd);
+}
+.page__header .actions:has(.recognition-toggle) button {
+  padding-inline: 0.6rem;
+}
+.recognition-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
 }
 .recognition-header {
   display: flex;

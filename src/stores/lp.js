@@ -310,10 +310,15 @@ export const useLpStore = defineStore('lp', {
       await updateDoc(lpRef, withTimestamps({ extraImages: next }))
       this.catalogLoadedAt = 0
     },
-    async findDuplicates(fingerprint) {
+    async findDuplicates(fingerprint, excludeId = null) {
       if (!fingerprint) return []
-      const all = await this.fetchAccessibleLps()
-      return all.filter((item) => item.fingerprint === fingerprint)
+      const uid = auth.currentUser?.uid
+      if (!uid) throw new Error('Debes iniciar sesión.')
+      if (this.catalogUid !== uid || Date.now() - this.catalogLoadedAt >= CATALOG_TTL_MS) {
+        await this.fetchAccessibleLps()
+      }
+      if (this.catalogUid !== uid || auth.currentUser?.uid !== uid) return []
+      return this.catalog.filter(item => item.id !== excludeId && item.fingerprint === fingerprint)
     },
     async uploadFile(path, file) {
       const fileRef = storageRef(storage, path)
