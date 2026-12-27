@@ -1,18 +1,22 @@
 <script setup>
 import { ref, watch } from 'vue'
+import { useNearViewport } from '@/composables/useNearViewport'
 import { getPlayCount } from '@/services/playCountService'
 
-const props = defineProps({ lpId: String })
+const props = defineProps({ lpId: String, defer: Boolean })
+const element = ref(null)
+const near = useNearViewport(element, 250, !props.defer)
 const count = ref('…')
 
-watch(() => props.lpId, async (lpId, previous, onCleanup) => {
+watch([() => props.lpId, near], async ([lpId, visible], [previous], onCleanup) => {
+  if (lpId !== previous) count.value = '…'
+  if (!visible) return
   if (!lpId) {
     count.value = 0
     return
   }
   let active = true
   onCleanup(() => { active = false })
-  count.value = '…'
   try {
     const total = await getPlayCount(lpId)
     if (active) count.value = total
@@ -23,5 +27,5 @@ watch(() => props.lpId, async (lpId, previous, onCleanup) => {
 </script>
 
 <template>
-  <span><strong>Reproducciones:</strong> {{ count }}</span>
+  <span ref="element"><strong>Reproducciones:</strong> {{ count }}</span>
 </template>

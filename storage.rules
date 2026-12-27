@@ -1,0 +1,43 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    function signedIn() {
+      return request.auth != null && request.auth.token.firebase.sign_in_provider != 'anonymous';
+    }
+
+    // La galería usa referencias de Firestore, nunca listados del depósito.
+    match /users/{uid}/physicalCollection/{section}/{id}/{version} {
+      function privatePhoto() {
+        return signedIn() && request.auth.uid == uid &&
+          section in ['cover', 'rooms', 'devices'] &&
+          version in ['photo.webp', 'thumb.webp'];
+      }
+      allow get, delete: if privatePhoto();
+      allow create, update: if privatePhoto() &&
+        request.resource.contentType == 'image/webp' &&
+        request.resource.size > 0 &&
+        request.resource.size <= (version == 'thumb.webp' ? 256 * 1024 : 5 * 1024 * 1024);
+    }
+
+    // El permiso se decide por el LP original, no por una copia en shared_library.
+    function lpAccess(uid, lpId) {
+      return request.auth.uid == uid ||
+        request.auth.uid in firestore.get(/databases/(default)/documents/users/$(uid)/lps/$(lpId)).data.sharedWithUids;
+    }
+
+    match /users/{uid}/lps/{lpId}/{file} {
+      allow get, delete: if signedIn() && lpAccess(uid, lpId);
+      allow create, update: if signedIn() && lpAccess(uid, lpId) &&
+        request.resource.contentType.matches('image/.*') && request.resource.size > 0;
+    }
+
+    // Sólo las rutas históricas verificadas pueden seguir utilizándose.
+    match /lps/{lpId}/{file} {
+      function verifiedFile() {
+        let entry = firestore.get(/databases/(default)/documents/lp_storage_owners/$(lpId)).data;
+        return file in entry.files && lpAccess(entry.ownerUid, lpId);
+      }
+      allow get, delete: if signedIn() && verifiedFile();
+    }
+  }
+}

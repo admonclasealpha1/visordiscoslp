@@ -1,3 +1,6 @@
+import { clearPhotoCache, photoScope } from './services/photoCache'
+import { storage } from './services/firebase'
+import { clearPlayCounts } from './services/playCountService'
 import { useLpStore } from './stores/lp'
 import { useCollectionStore } from './stores/collections'
 import { useShareStore } from './stores/share'
@@ -13,6 +16,8 @@ app.use(pinia)
 const session = useAuthStore(pinia)
 watch(() => session.user?.uid, (uid, previous) => {
   if (!previous || previous === uid) return
+  clearPlayCounts()
+  clearPhotoCache(photoScope(storage, previous)).catch(() => {})
   for (const store of [useLpStore, useCollectionStore, useShareStore]) store(pinia).$reset()
   sessionStorage.removeItem('semanticSearchViewState:v1')
   sessionStorage.removeItem('homeViewSearchState:v1')

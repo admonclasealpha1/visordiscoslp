@@ -14,7 +14,8 @@ const router = createRouter({
       children: [
         { path: '/bluetooth', name: 'bluetooth', meta: { requiresAuth: false }, component: () => import('../views/BluetoothLab.vue') },
         { path: '/estanteria', name: 'shelf', component: () => import('../views/ShelfView.vue') },
-        { path: '', name: 'dashboard', component: () => import('../views/DashboardView.vue') },
+        { path: '', redirect: { name: 'my-collection' } },
+        { path: '/mi-coleccion', name: 'my-collection', component: () => import('../views/MyCollectionView.vue') },
         { path: '/lps', name: 'lps', component: () => import('../views/HomeView.vue') },
         { path: '/lp/nuevo', name: 'lp-new', component: () => import('../views/LpEditView.vue') },
         { path: '/lp/:id', name: 'lp-edit', component: () => import('../views/LpEditView.vue') },
@@ -29,11 +30,19 @@ const router = createRouter({
 })
 
 router.beforeEach(async to => {
-  if (!to.meta.requiresAuth && to.name !== 'login') return
   await auth.authStateReady()
-  if (to.name === 'login') return auth.currentUser ? { name: 'shelf' } : true
-  if (!auth.currentUser) return { name: 'login' }
-  await useAuthStore().prepareProfile()
+  if (!auth.currentUser) return to.meta.requiresAuth ? { name: 'login' } : true
+  const session = useAuthStore()
+  try {
+    await session.loadPreferences()
+  } catch (error) {
+    console.warn('Preferencias pendientes de sincronización', error.code)
+  }
+  const start = session.preferences.startPage
+  if (to.name === 'login' || (to.redirectedFrom?.path === '/' && to.name !== start)) {
+    return { name: start }
+  }
+  if (to.meta.requiresAuth) await session.prepareProfile()
 })
 
 export default router

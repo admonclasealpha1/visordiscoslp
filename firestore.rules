@@ -19,11 +19,25 @@ service cloud.firestore {
     function canUpdateLp(uid, lpId) {
       return isSelf(uid) ||
         (signedIn() &&
-          request.auth.uid in resource.data.sharedWithUids);
+          request.auth.uid in resource.data.sharedWithUids &&
+          !request.resource.data.diff(resource.data).affectedKeys()
+            .hasAny(['ownerUid', 'ownerEmail', 'sharedWithUids', 'sharedMembers']));
     }
 
     match /users/{uid} {
       allow read, write: if isSelf(uid);
+
+      // La colección física es privada, incluso si se comparte un LP.
+      match /physicalCollection/main {
+        function privateOwner() {
+          return isSelf(uid) && request.auth.token.firebase.sign_in_provider != 'anonymous';
+        }
+        allow get, create, update, delete: if privateOwner();
+
+        match /{section}/{id} {
+          allow read, write: if privateOwner() && section in ['rooms', 'devices', 'photos'];
+        }
+      }
 
       match /lps/{lpId} {
         allow read: if canReadLp(uid, lpId);
@@ -41,13 +55,16 @@ service cloud.firestore {
       }
     }
 
+    // Índice de rutas antiguas, administrado únicamente por el servidor.
+    match /lp_storage_owners/{lpId} {
+      allow read, write: if false;
+    }
+
     match /lp_share_invites/{inviteId} {
       allow read: if signedIn() &&
         (request.auth.uid == resource.data.ownerUid || request.auth.uid == resource.data.targetUid);
-      allow create: if false;
-      allow update: if signedIn() &&
-        (request.auth.uid == resource.data.ownerUid || request.auth.uid == resource.data.targetUid);
-      allow delete: if false;
+      // Enviar, aceptar y rechazar pasan por las funciones de Firebase.
+      allow write: if false;
     }
 
     match /lp_search_index/{docId} {

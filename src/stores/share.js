@@ -31,6 +31,7 @@ export const useShareStore = defineStore('share', {
       this.loading = true
       try {
         const snap = await getDocs(pendingInvitesQuery(uid))
+        if (auth.currentUser?.uid !== uid) return []
         this.invites = snap.docs
           .map((d) => ({ id: d.id, ...d.data() }))
           .sort((a, b) => {
@@ -40,7 +41,7 @@ export const useShareStore = defineStore('share', {
           })
         return this.invites
       } finally {
-        this.loading = false
+        if (auth.currentUser?.uid === uid) this.loading = false
       }
     },
     async sendInvite({ lpId, email }) {

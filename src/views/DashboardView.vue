@@ -1,11 +1,16 @@
 <script setup>
 import { computed, onMounted } from 'vue'
+import { useAuthStore } from '@/stores/auth'
 import { useLpStore } from '@/stores/lp'
 import { useShareStore } from '@/stores/share'
 import { storeToRefs } from 'pinia'
 
 const lpStore = useLpStore()
-const { items, loading } = storeToRefs(lpStore)
+const session = useAuthStore()
+const { loading } = storeToRefs(lpStore)
+const items = computed(() => session.preferences.showShared
+  ? lpStore.items
+  : lpStore.items.filter(lp => !lp.isShared))
 const shareStore = useShareStore()
 const { invites, loading: invitesLoading } = storeToRefs(shareStore)
 

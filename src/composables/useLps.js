@@ -1,22 +1,26 @@
 import { formats as catalogFormats } from '@/services/lpFields'
 import { computed, ref } from 'vue'
+import { presentCatalog } from '@/services/preferences'
+import { useAuthStore } from '@/stores/auth'
 import { fetchAllLps } from '../services/lpsService'
 
 export function useLps() {
-  const items = ref([])
+  const session = useAuthStore()
+  const records = ref([])
+  const items = computed(() => presentCatalog(records.value, session.preferences))
   const loading = ref(false)
   const error = ref('')
   let generation = 0
 
   async function load(owner = {}) {
     const current = ++generation
-    items.value = []
+    records.value = []
     error.value = ''
     loading.value = !!owner.uid
     if (!owner.uid) return
     try {
       const result = await fetchAllLps(owner)
-      if (current === generation) items.value = result
+      if (current === generation) records.value = result
     } catch (e) {
       if (current !== generation) return
       console.error(e)
@@ -24,7 +28,7 @@ export function useLps() {
         ? 'No tienes permisos para leer la colección de esta cuenta (reglas de Firestore).'
         : 'No se pudo cargar la colección. Verifica la conexión o los permisos de lectura.'
       error.value = msg
-      items.value = []
+      records.value = []
     } finally {
       if (current === generation) loading.value = false
     }

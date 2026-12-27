@@ -2,7 +2,6 @@
 import { computed, nextTick, onMounted, ref } from 'vue'
 import AlbumGallery3D from '../components/music/AlbumGallery3D.vue'
 import AlbumDetails from '../components/music/AlbumDetails.vue'
-import { useTheme } from '../composables/useTheme'
 import { useLps } from '../composables/useLps'
 import { useAuth } from '../composables/useAuth'
 
@@ -20,7 +19,6 @@ const searchInput = ref(null)
 const hasFilters = computed(() =>
   !!q.value.trim() || [formatFilter, genreFilter, artistFilter].some(filter => filter.value !== 'Todos')
 )
-const { theme, toggleTheme } = useTheme()
 
 async function toggleFilters() {
   filtersOpen.value = !filtersOpen.value
@@ -78,19 +76,12 @@ function closeDetail() {
       <div>
         <h1>Estantería 3D</h1>
       </div>
-      <div class="d-flex gap-2 align-items-center">
-        <button class="btn btn-outline-brass" @click="toggleTheme"
-          :aria-label="theme === 'light' ? 'Activar modo oscuro' : 'Activar modo claro'"
-          :title="theme === 'light' ? 'Modo oscuro' : 'Modo claro'">
-          <i class="bi" :class="theme === 'light' ? 'bi-moon' : 'bi-sun'"></i>
-        </button>
-        <button ref="searchButton" type="button" class="btn btn-brass"
-          aria-controls="shelf-filters" :aria-expanded="filtersOpen" @click="toggleFilters">
-          <i class="bi" :class="filtersOpen ? 'bi-chevron-up' : 'bi-search'" aria-hidden="true"></i>
-          Buscar
-          <span v-if="hasFilters" class="filter-indicator"><span class="visually-hidden">Filtros activos</span></span>
-        </button>
-      </div>
+      <button ref="searchButton" type="button" class="btn btn-brass"
+        aria-controls="shelf-filters" :aria-expanded="filtersOpen" @click="toggleFilters">
+        <i class="bi" :class="filtersOpen ? 'bi-chevron-up' : 'bi-search'" aria-hidden="true"></i>
+        Buscar
+        <span v-if="hasFilters" class="filter-indicator"><span class="visually-hidden">Filtros activos</span></span>
+      </button>
     </header>
 
     <section v-show="filtersOpen" id="shelf-filters" class="panel-dark shelf-filters"

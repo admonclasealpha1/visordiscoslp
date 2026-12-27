@@ -14,14 +14,15 @@ test('Historial privado y contador personal para un LP compartido', { skip: !emu
     return collection(db, 'lp_plays')
   }
   const a = client('a'), b = client('b'), anon = client()
-  const lpId = 'shared__owner__lp'
+  const lpId = 'shared__owner__' + crypto.randomUUID()
+  const first = doc(a).id
   const play = { playedByUid: 'a', lpId, playedAt: serverTimestamp() }
   const denied = promise => assert.rejects(promise, { code: 'permission-denied' })
-  await setDoc(doc(a, 'one'), play)
-  await setDoc(doc(b, 'two'), { ...play, playedByUid: 'b' })
-  assert.ok((await getDoc(doc(a, 'one'))).exists())
-  await denied(getDoc(doc(b, 'one')))
-  await denied(getDoc(doc(anon, 'one')))
+  await setDoc(doc(a, first), play)
+  await setDoc(doc(b), { ...play, playedByUid: 'b' })
+  assert.ok((await getDoc(doc(a, first))).exists())
+  await denied(getDoc(doc(b, first)))
+  await denied(getDoc(doc(anon, first)))
   await denied(getCountFromServer(query(a, where('lpId', '==', lpId))))
   const count = await getCountFromServer(query(a, where('playedByUid', '==', 'a'), where('lpId', '==', lpId)))
   assert.equal(count.data().count, 1)
@@ -29,6 +30,6 @@ test('Historial privado y contador personal para un LP compartido', { skip: !emu
   await denied(setDoc(doc(b), play))
   await denied(setDoc(doc(a), { ...play, ownerEmail: 'example@example.com' }))
   await denied(setDoc(doc(a), { ...play, playedAt: new Date(0) }))
-  await denied(updateDoc(doc(a, 'one'), { lpId: 'other' }))
-  await denied(deleteDoc(doc(a, 'one')))
+  await denied(updateDoc(doc(a, first), { lpId: 'other' }))
+  await denied(deleteDoc(doc(a, first)))
 })

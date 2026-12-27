@@ -1,13 +1,63 @@
 <script setup>
-import { onMounted, ref, computed, watch } from 'vue'
+import { onMounted, onBeforeUnmount, nextTick, ref, computed, watch } from 'vue'
 import { storeToRefs } from 'pinia'
-import { useLpStore } from '@/stores/lp'
+import { useAuthStore } from '@/stores/auth'
+import { pageSizes, presentCatalog } from '@/services/preferences'
+import { CATALOG_TTL_MS, useLpStore } from '@/stores/lp'
 import { useCollectionStore } from '@/stores/collections'
-import { useRouter } from 'vue-router'
+import { useRouter, onBeforeRouteLeave } from 'vue-router'
+import { auth } from '@/services/firebase'
+import { catalogText, normalizeSearch, searchPredicate } from '@/services/catalogSearch'
+import refreshIcon from 'bootstrap-icons/icons/arrow-clockwise.svg'
+import { locationCodeStyle } from '@/services/locationCodeStyle'
+import headphonesIcon from 'bootstrap-icons/icons/headphones.svg'
+import imagesIcon from 'bootstrap-icons/icons/images.svg'
+import editIcon from 'bootstrap-icons/icons/pencil-square.svg'
+import downloadIcon from 'bootstrap-icons/icons/download.svg'
+import searchIcon from 'bootstrap-icons/icons/search.svg'
+import clearIcon from 'bootstrap-icons/icons/x-lg.svg'
+import slidersIcon from 'bootstrap-icons/icons/sliders.svg'
+import compactIcon from 'bootstrap-icons/icons/view-list.svg'
+import listIcon from 'bootstrap-icons/icons/list-ul.svg'
+import gridIcon from 'bootstrap-icons/icons/grid.svg'
+import vinylIcon from 'bootstrap-icons/icons/vinyl.svg'
+import previousIcon from 'bootstrap-icons/icons/chevron-left.svg'
+import nextIcon from 'bootstrap-icons/icons/chevron-right.svg'
+import CatalogPhoto from '@/components/CatalogPhoto.vue'
+import { clearPlayCounts } from '@/services/playCountService'
 import PlayCount from '@/components/PlayCount.vue'
 
+const iconStyle = src => ({ '--icon': `url(${JSON.stringify(src)})` })
+
+const views = [
+  { key: 'compact', label: 'Lista compacta', icon: compactIcon },
+  { key: 'list', label: 'Lista detallada', icon: listIcon },
+  { key: 'cover', label: 'Portadas', icon: gridIcon },
+  { key: 'sideA', label: 'Lado A', icon: vinylIcon },
+]
+
+const diskTags = (lp) => ['number', 'format', 'rpm', 'locationCode']
+  .filter(key => !compact.value || key !== 'locationCode')
+  .map(key => ({
+    key,
+    value: String(lp[key] ?? '').trim(),
+    style: key === 'locationCode' ? locationCodeStyle(lp.locationColor) : undefined,
+  }))
+  .filter(tag => tag.value)
+
 const lpStore = useLpStore()
-const { items, loading } = storeToRefs(lpStore)
+const uid = auth.currentUser?.uid
+const session = useAuthStore()
+const preferences = computed(() => session.preferences)
+const items = computed(() => lpStore.catalogUid === uid ? presentCatalog(lpStore.catalog, preferences.value) : [])
+const catalogDefaults = computed(() => {
+  const { view, pageSize, sortBy, showShared } = preferences.value
+  return JSON.stringify([view, pageSize, sortBy, showShared])
+})
+const loading = ref(false)
+const loadError = ref('')
+const searchInput = ref(null)
+const catalogPage = ref(null)
 const collectionStore = useCollectionStore()
 const { items: collectionItems, loading: collectionsLoading } = storeToRefs(collectionStore)
 
@@ -17,17 +67,46 @@ const router = useRouter()
 const showImageModal = ref(false)
 const modalImageSrc = ref('')
 const modalLabel = ref('')
-const pageSize = ref(10)
+const pageSize = ref(preferences.value.pageSize)
 const currentPage = ref(1)
-const viewMode = ref('list')
+const viewMode = ref(preferences.value.view)
+const compact = computed(() => viewMode.value === 'compact')
+const expandedRows = ref(new Set())
+const showDetails = id => !compact.value || expandedRows.value.has(id)
+const compactCover = lp => lp.coverFrontUrl || lp.coverImageUrl || lp.sideAUrl
+const toggleRow = id => {
+  if (expandedRows.value.has(id)) expandedRows.value.delete(id)
+  else expandedRows.value.add(id)
+}
+
 const showLpModal = ref(false)
 const selectedLp = ref(null)
 const selectedGenre = ref('Todos')
 const selectedSubgenre = ref('Todos')
+const filtersOpen = ref(false)
+const activeFilters = computed(() =>
+  [selectedGenre.value, selectedSubgenre.value].filter(value => value !== 'Todos').length
+)
+const resetFilters = () => {
+  selectedGenre.value = 'Todos'
+  selectedSubgenre.value = 'Todos'
+}
+const openSections = ref(new Set())
+const toggleSection = (id) => {
+  if (openSections.value.has(id)) openSections.value.delete(id)
+  else openSections.value.add(id)
+}
+const diskSections = (lp) => {
+  const sections = [{ key: 'technical', label: 'Información técnica' }]
+  if (Array.isArray(lp.tracks) && lp.tracks.length) {
+    sections.push({ key: 'songs', label: `${lp.tracks.length} ${lp.tracks.length === 1 ? 'canción' : 'canciones'}` })
+  }
+  if (String(lp.notes ?? '').trim()) sections.push({ key: 'notes', label: 'Notas' })
+  return sections
+}
+
 const expandedMoreImages = ref({})
-const extraImagesByLp = ref({})
-const loadingMoreImages = ref({})
-const moreImagesError = ref({})
+const countRevision = ref(0)
 const exportingCsv = ref(false)
 const STORAGE_KEY = 'homeViewSearchState:v1'
 const STORAGE_TTL_MS = 6 * 60 * 60 * 1000
@@ -40,91 +119,108 @@ const collectionDraft = ref({
   notes: '',
 })
 
-const saveSearchState = () => {
-  if (typeof window === 'undefined') return
-  const hasSearch =
-    term.value.trim().length > 0 ||
-    selectedGenre.value !== 'Todos' ||
-    selectedSubgenre.value !== 'Todos' ||
-    viewMode.value !== 'list' ||
-    searchMode.value !== 'lps'
-  if (!hasSearch) {
-    sessionStorage.removeItem(STORAGE_KEY)
-    return
-  }
+const saveSearchState = (position = {}) => {
+  if (!uid || auth.currentUser?.uid !== uid) return
   const payload = {
-    ts: Date.now(),
-    term: term.value,
-    selectedGenre: selectedGenre.value,
-    selectedSubgenre: selectedSubgenre.value,
-    pageSize: pageSize.value,
-    currentPage: currentPage.value,
-    viewMode: viewMode.value,
-    searchMode: searchMode.value,
+    uid, ts: Date.now(), term: term.value, defaults: catalogDefaults.value,
+    selectedGenre: selectedGenre.value, selectedSubgenre: selectedSubgenre.value,
+    pageSize: pageSize.value, currentPage: currentPage.value,
+    viewMode: viewMode.value, searchMode: searchMode.value, filtersOpen: filtersOpen.value,
+    expandedRows: [...expandedRows.value], openSections: [...openSections.value],
+    expandedImages: Object.keys(expandedMoreImages.value).filter(id => expandedMoreImages.value[id]),
+    ...position,
   }
-  sessionStorage.setItem(STORAGE_KEY, JSON.stringify(payload))
+  try {
+    sessionStorage.setItem(STORAGE_KEY, JSON.stringify(payload))
+  } catch {
+    // The catalog remains usable when browser storage is unavailable.
+  }
 }
 
 const restoreSearchState = () => {
-  if (typeof window === 'undefined') return null
-  const raw = sessionStorage.getItem(STORAGE_KEY)
-  if (!raw) return null
   try {
-    const data = JSON.parse(raw)
-    if (!data?.ts || Date.now() - data.ts > STORAGE_TTL_MS) {
-      sessionStorage.removeItem(STORAGE_KEY)
-      return null
-    }
+    const data = JSON.parse(sessionStorage.getItem(STORAGE_KEY))
+    if (data?.uid !== uid || !data.ts || Date.now() - data.ts > STORAGE_TTL_MS) return
+    if (data.defaults !== catalogDefaults.value) return
+    term.value = data.term || ''
+    selectedGenre.value = data.selectedGenre || 'Todos'
+    selectedSubgenre.value = data.selectedSubgenre || 'Todos'
+    pageSize.value = pageSizes.includes(data.pageSize) ? data.pageSize : preferences.value.pageSize
+    currentPage.value = data.currentPage || 1
+    viewMode.value = views.some(v => v.key === data.viewMode) ? data.viewMode : preferences.value.view
+    searchMode.value = data.searchMode === 'collections' ? 'collections' : 'lps'
+    filtersOpen.value = Boolean(data.filtersOpen)
+    expandedRows.value = new Set(data.expandedRows || [])
+    openSections.value = new Set(data.openSections || [])
     return data
-  } catch (err) {
-    sessionStorage.removeItem(STORAGE_KEY)
+  } catch {
     return null
   }
 }
 
-onMounted(async () => {
-  const saved = restoreSearchState()
-  if (saved) {
-    term.value = saved.term || ''
-    selectedGenre.value = saved.selectedGenre || 'Todos'
-    selectedSubgenre.value = saved.selectedSubgenre || 'Todos'
-    pageSize.value = saved.pageSize || 10
-    currentPage.value = saved.currentPage || 1
-    viewMode.value = saved.viewMode || 'list'
-    searchMode.value = saved.searchMode || 'lps'
-  }
-  if (!collectionItems.value.length) {
-    await collectionStore.fetchAll()
-  }
-  if (term.value.trim()) {
-    if (searchMode.value === 'lps') {
-      await lpStore.search(term.value)
+const saved = restoreSearchState()
+const rememberPosition = (id) => {
+  const rows = Array.from(catalogPage.value?.querySelectorAll('[data-lp-id]') || [])
+  const anchor = rows.find(row => row.dataset.lpId === id)
+    || rows.find(row => row.getBoundingClientRect().bottom > 80)
+  saveSearchState({
+    scrollY: window.scrollY,
+    anchor: anchor?.dataset.lpId,
+    offset: anchor?.getBoundingClientRect().top,
+  })
+}
+const rememberPage = () => rememberPosition()
+onBeforeRouteLeave(to => rememberPosition(to.params.id))
+onBeforeUnmount(() => window.removeEventListener('pagehide', rememberPage))
+
+const loadCatalog = async (force = false) => {
+  loading.value = true
+  loadError.value = ''
+  try {
+    const stale = lpStore.catalogUid !== uid || Date.now() - lpStore.catalogLoadedAt >= CATALOG_TTL_MS
+    await Promise.all([
+      (force || stale) && lpStore.fetchAccessibleLps(),
+      (force || stale || !collectionItems.value.length) && collectionStore.fetchAll(),
+    ])
+    if (!catalogPage.value) return
+    if (force) {
+      clearPlayCounts()
+      countRevision.value++
     } else {
-      await lpStore.fetchAll()
+      for (const id of saved?.expandedImages || []) expandedMoreImages.value[id] = true
     }
-  } else {
-    await lpStore.fetchAll()
+    const index = !force && saved?.anchor && searchMode.value === 'lps'
+      ? filteredItems.value.findIndex(lp => lp.id === saved.anchor) : -1
+    setPage(index >= 0 ? Math.floor(index / pageSize.value) + 1 : currentPage.value)
+  } catch {
+    loadError.value = 'No se pudo actualizar el catálogo. Intenta sincronizar de nuevo.'
+  } finally {
+    loading.value = false
   }
-  setPage(currentPage.value)
+}
+
+onMounted(async () => {
+  window.addEventListener('pagehide', rememberPage)
+  await loadCatalog()
+  if (!saved?.scrollY || !catalogPage.value) return
+  await nextTick()
+  requestAnimationFrame(() => {
+    if (!catalogPage.value) return
+    const row = Array.from(catalogPage.value.querySelectorAll('[data-lp-id]'))
+      .find(node => node.dataset.lpId === saved.anchor)
+    const top = row ? window.scrollY + row.getBoundingClientRect().top - saved.offset : saved.scrollY
+    window.scrollTo(0, top)
+  })
 })
 
-const handleSearch = async () => {
+const handleSearch = () => {
   currentPage.value = 1
-  if (searchMode.value === 'collections') {
-    if (!lpStore.items.length) {
-      await lpStore.fetchAll()
-    }
-    saveSearchState()
-    return
-  }
-  await lpStore.search(term.value)
-  saveSearchState()
+  searchInput.value?.blur()
 }
 
 const clearSearch = () => {
   term.value = ''
-  lpStore.fetchAll()
-  saveSearchState()
+  searchInput.value?.focus()
 }
 
 const formatDate = (value) => {
@@ -135,10 +231,6 @@ const formatDate = (value) => {
 
 const goToEdit = (id) => {
   router.push({ name: 'lp-edit', params: { id } })
-}
-
-const goToNew = () => {
-  router.push({ name: 'lp-new' })
 }
 
 const formatCsvDate = (value) => {
@@ -158,7 +250,7 @@ const escapeCsvValue = (value) => {
 const downloadCatalogCsv = async () => {
   exportingCsv.value = true
   try {
-    await lpStore.fetchAll()
+    const catalog = await lpStore.fetchAccessibleLps()
     const headers = [
       'id',
       'artist',
@@ -198,7 +290,7 @@ const downloadCatalogCsv = async () => {
       'createdAt',
       'updatedAt',
     ]
-    const rows = lpStore.items.map((lp) =>
+    const rows = catalog.map((lp) =>
       [
         lp.id,
         lp.artist,
@@ -255,16 +347,27 @@ const downloadCatalogCsv = async () => {
   }
 }
 
-const totalPages = computed(() => Math.max(1, Math.ceil(items.value.length / pageSize.value)))
-const filteredItems = computed(() =>
-  items.value.filter((lp) => {
+const collectionMap = computed(
+  () => new Map(collectionItems.value.map((collection) => [collection.id, collection]))
+)
+
+const searchIndex = computed(() => {
+  const collections = collectionMap.value
+  return items.value.map(lp => catalogText(lp, collections.get(lp.collectionId)?.name))
+})
+const matchesSearch = computed(() => searchPredicate(term.value))
+const filteredItems = computed(() => {
+  const indexText = term.value.trim() ? searchIndex.value : null
+  const matches = matchesSearch.value
+  return items.value.filter((lp, index) => {
     const g = lp.genre || 'Sin género'
     const sg = lp.subgenre || 'Sin subgénero'
     const genreOk = selectedGenre.value === 'Todos' || g === selectedGenre.value
     const subOk = selectedSubgenre.value === 'Todos' || sg === selectedSubgenre.value
-    return genreOk && subOk
+    return genreOk && subOk && (!indexText || matches(indexText[index]))
   })
-)
+})
+const totalPages = computed(() => Math.max(1, Math.ceil(filteredItems.value.length / pageSize.value)))
 const paginatedItems = computed(() => {
   const start = (currentPage.value - 1) * pageSize.value
   return filteredItems.value.slice(start, start + pageSize.value)
@@ -277,7 +380,6 @@ const setPage = (page) => {
 const changePageSize = (size) => {
   pageSize.value = size
   currentPage.value = 1
-  saveSearchState()
 }
 
 const openImageModal = (url, label) => {
@@ -294,7 +396,6 @@ const closeImageModal = () => {
 
 const setViewMode = (mode) => {
   viewMode.value = mode
-  saveSearchState()
 }
 
 const buildAdditionalImages = (lp) => {
@@ -314,38 +415,31 @@ const buildAdditionalImages = (lp) => {
   return [...base, ...extras]
 }
 
-const toggleMoreImages = async (id) => {
-  if (!id) return
-  const expanded = Boolean(expandedMoreImages.value[id])
-  if (expanded) {
-    expandedMoreImages.value = { ...expandedMoreImages.value, [id]: false }
-    return
+const additionalImages = computed(() => {
+  const images = new Map()
+  for (const lp of paginatedItems.value) {
+    if (expandedMoreImages.value[lp.id]) images.set(lp.id, buildAdditionalImages(lp))
   }
-  if (!extraImagesByLp.value[id]) {
-    loadingMoreImages.value = { ...loadingMoreImages.value, [id]: true }
-    moreImagesError.value = { ...moreImagesError.value, [id]: '' }
-    try {
-      const fullLp = await lpStore.fetchById(id)
-      extraImagesByLp.value = { ...extraImagesByLp.value, [id]: buildAdditionalImages(fullLp) }
-    } catch (err) {
-      moreImagesError.value = {
-        ...moreImagesError.value,
-        [id]: err.message || 'No se pudieron cargar las imágenes adicionales.',
-      }
-    } finally {
-      loadingMoreImages.value = { ...loadingMoreImages.value, [id]: false }
-    }
-  }
-  expandedMoreImages.value = { ...expandedMoreImages.value, [id]: true }
-}
-
-watch([selectedGenre, selectedSubgenre], () => {
-  currentPage.value = 1
-  saveSearchState()
+  return images
 })
 
-watch(currentPage, () => {
-  saveSearchState()
+const toggleMoreImages = (id) => {
+  const expanded = showDetails(id) && expandedMoreImages.value[id]
+  if (compact.value) expandedRows.value.add(id)
+  expandedMoreImages.value[id] = !expanded
+}
+
+watch(catalogDefaults, () => {
+  viewMode.value = preferences.value.view
+  pageSize.value = preferences.value.pageSize
+  currentPage.value = 1
+})
+
+watch([term, selectedGenre, selectedSubgenre, searchMode], () => {
+  currentPage.value = 1
+})
+watch(totalPages, pages => {
+  if (!loading.value && currentPage.value > pages) setPage(pages)
 })
 
 const openLpModal = (lp) => {
@@ -378,10 +472,6 @@ const subgenreOptions = computed(() => {
   return Array.from(set).filter((g) => g !== 'Sin subgénero')
 })
 
-const collectionMap = computed(
-  () => new Map(collectionItems.value.map((collection) => [collection.id, collection]))
-)
-
 const collectionLpsMap = computed(() => {
   const map = new Map()
   items.value.forEach((lp) => {
@@ -403,10 +493,9 @@ const collectionLpsMap = computed(() => {
 })
 
 const filteredCollections = computed(() => {
-  const q = term.value.trim().toLowerCase()
   const list = collectionItems.value
-  if (!q) return list
-  return list.filter((c) => (c.name || '').toLowerCase().includes(q))
+  if (!term.value.trim()) return list
+  return list.filter(c => matchesSearch.value(normalizeSearch(c.name)))
 })
 
 const collectionStats = computed(() =>
@@ -466,90 +555,91 @@ const saveCollection = async () => {
   }
 }
 
-watch(searchMode, async (mode) => {
-  currentPage.value = 1
-  if (mode === 'collections') {
-    await lpStore.fetchAll()
-    if (!collectionItems.value.length) {
-      await collectionStore.fetchAll()
-    }
-  } else {
-    await lpStore.search(term.value)
-  }
-  saveSearchState()
-})
 </script>
 
 <template>
-  <main class="page">
+  <main ref="catalogPage" class="page">
     <header class="page__header">
       <div class="header__intro">
-        <h1>LPs disponibles</h1>
-        <p class="muted">Consulta tu catálogo y revisa los tracks guardados en Firebase.</p>
-        <div class="header__actions">
-          <button type="button" @click="goToNew">Agregar LP</button>
-          <button type="button" class="ghost" :disabled="exportingCsv || loading" @click="downloadCatalogCsv">
-            {{ exportingCsv ? 'Descargando CSV...' : 'Descargar CSV' }}
-          </button>
-          <button v-if="searchMode === 'collections'" type="button" class="ghost" @click="openCollectionModal()">
-            Nueva colección
-          </button>
+        <div>
+          <h1>LPs disponibles</h1>
+          <p class="muted">Consulta y organiza tu colección.</p>
+        </div>
+        <div class="catalog-actions">
+          <button type="button" class="tool" :style="iconStyle(refreshIcon)" aria-label="Sincronizar catálogo"
+            :disabled="loading" @click="loadCatalog(true)"></button>
+          <button type="button" class="tool" :style="iconStyle(downloadIcon)"
+            :aria-label="exportingCsv ? 'Descargando CSV…' : 'Descargar catálogo en CSV'"
+            :disabled="exportingCsv || loading || loadError !== ''" @click="downloadCatalogCsv"></button>
         </div>
       </div>
-      <form class="filters" @submit.prevent="handleSearch">
-        <label for="artist">
-          {{ searchMode === 'collections' ? 'Buscar colección' : 'Buscar por artista, álbum, track o compositor' }}
-        </label>
-        <div class="filter-row">
-          <input
-            id="artist"
-            v-model="term"
-            type="search"
-            :placeholder="
-              searchMode === 'collections'
-                ? 'Ej: Grandes compositores, Colección Queen...'
-                : 'Ej: artista, álbum, título de track, compositor, UPC, matriz, notas...'
-            "
-            autocomplete="off"
+
+      <p v-if="loadError" class="error-inline" role="alert">{{ loadError }}</p>
+      <form class="catalog-search" role="search" @submit.prevent="handleSearch">
+        <div class="search-box">
+          <select v-model="searchMode" aria-label="Buscar en">
+            <option value="lps">LPs</option>
+            <option value="collections">Colecciones</option>
+          </select>
+          <input id="artist" ref="searchInput" v-model="term" @keydown.esc.prevent="clearSearch" type="search" autocomplete="off"
+            :aria-label="searchMode === 'collections' ? 'Buscar colección' : 'Buscar por artista, álbum, canción o compositor'"
+            :placeholder="searchMode === 'collections' ? 'Buscar…' : 'Buscar en mi colección…'"
+            :title="searchMode === 'collections' ? 'Buscar colección' : 'Buscar por artista, álbum, canción o compositor'"
           />
-          <button type="submit">Buscar</button>
-          <button type="button" class="ghost" @click="clearSearch">Limpiar</button>
+          <button v-if="term" type="button" class="tool" aria-label="Limpiar búsqueda"
+            :style="iconStyle(clearIcon)" @click="clearSearch"></button>
+          <button type="submit" class="tool" aria-label="Buscar" :style="iconStyle(searchIcon)"></button>
         </div>
-        <div class="filter-row">
-          <label class="inline">
-            <span>Buscar en</span>
-            <select v-model="searchMode">
-              <option value="lps">LPs</option>
-              <option value="collections">Colecciones</option>
-            </select>
-          </label>
-          <label class="inline">
-            <span>Género</span>
-            <select v-model="selectedGenre" :disabled="searchMode !== 'lps'">
+        <button v-if="searchMode === 'lps'" class="tool filter-toggle" type="button"
+          :style="iconStyle(slidersIcon)" :aria-expanded="filtersOpen" aria-controls="catalog-filters"
+          :aria-label="activeFilters ? 'Filtros activos (' + activeFilters + ')' : 'Filtros'"
+          @click="filtersOpen = !filtersOpen">
+          <span>Filtros</span><b v-if="activeFilters">{{ activeFilters }}</b>
+        </button>
+        <div v-show="filtersOpen && searchMode === 'lps'" class="filter-panel" id="catalog-filters">
+          <label>Género
+            <select v-model="selectedGenre">
               <option>Todos</option>
               <option v-for="g in genreOptions" :key="g">{{ g }}</option>
             </select>
           </label>
-          <label class="inline">
-            <span>Subgénero</span>
-            <select v-model="selectedSubgenre" :disabled="searchMode !== 'lps'">
+          <label>Subgénero
+            <select v-model="selectedSubgenre">
               <option>Todos</option>
               <option v-for="sg in subgenreOptions" :key="sg">{{ sg }}</option>
             </select>
           </label>
+          <button type="button" class="ghost" :disabled="!activeFilters" @click="resetFilters">Limpiar filtros</button>
         </div>
       </form>
-      <div class="view-switch" v-if="searchMode === 'lps'">
-        <span>Vista:</span>
-        <button type="button" :class="{ active: viewMode === 'list' }" @click="setViewMode('list')">
-          Lista detallada
+
+      <div class="catalog-tools">
+        <span class="result-count" role="status">
+          <template v-if="loading || (searchMode === 'collections' && collectionsLoading)">Cargando…</template>
+          <template v-else-if="searchMode === 'collections'">{{ collectionStats.length }} {{ collectionStats.length === 1 ? 'colección' : 'colecciones' }}</template>
+          <template v-else>{{ filteredItems.length }} {{ filteredItems.length === 1 ? 'disco' : 'discos' }}</template>
+        </span>
+        <button v-if="searchMode === 'collections'" type="button" class="ghost" @click="openCollectionModal()">
+          Nueva colección
         </button>
-        <button type="button" :class="{ active: viewMode === 'cover' }" @click="setViewMode('cover')">
-          Portadas
-        </button>
-        <button type="button" :class="{ active: viewMode === 'sideA' }" @click="setViewMode('sideA')">
-          Lado A
-        </button>
+        <template v-else>
+          <div class="view-switch" role="group" aria-label="Vista">
+            <button v-for="view in views" :key="view.key" type="button" class="tool"
+              :aria-pressed="viewMode === view.key" :aria-label="view.label"
+              :style="iconStyle(view.icon)" @click="setViewMode(view.key)"></button>
+          </div>
+          <nav class="page-nav" aria-label="Paginación del catálogo">
+            <select :value="pageSize" aria-label="Discos por página" title="Discos por página"
+              @change="changePageSize(Number($event.target.value))">
+              <option v-for="size in pageSizes" :key="size" :value="size">{{ size }}</option>
+            </select>
+            <button type="button" class="tool" aria-label="Página anterior" :style="iconStyle(previousIcon)"
+              :disabled="currentPage === 1" @click="setPage(currentPage - 1)"></button>
+            <span>{{ currentPage }} / {{ totalPages }}</span>
+            <button type="button" class="tool" aria-label="Página siguiente" :style="iconStyle(nextIcon)"
+              :disabled="currentPage >= totalPages" @click="setPage(currentPage + 1)"></button>
+          </nav>
+        </template>
       </div>
     </header>
 
@@ -558,9 +648,9 @@ watch(searchMode, async (mode) => {
         <p>Cargando colecciones...</p>
       </div>
       <div v-else-if="!collectionStats.length" class="empty">
-        <p>No hay colecciones para mostrar todavía.</p>
+        <p>{{ term.trim() ? 'No hay colecciones que coincidan con la búsqueda.' : 'No hay colecciones para mostrar todavía.' }}</p>
       </div>
-      <article v-else v-for="collection in collectionStats" :key="collection.id" class="card">
+      <article v-else v-for="collection in collectionStats" :key="collection.id" :data-lp-id="collection.id" class="card">
         <header class="card__header">
           <div>
             <p class="eyebrow">Colección</p>
@@ -600,38 +690,39 @@ watch(searchMode, async (mode) => {
       </article>
     </section>
 
-    <section v-else-if="viewMode === 'list' && paginatedItems.length" class="results">
-      <div class="pager">
-        <div class="page-size">
-          <span>Mostrar</span>
-          <button type="button" :class="{ active: pageSize === 10 }" @click="changePageSize(10)">10</button>
-          <button type="button" :class="{ active: pageSize === 20 }" @click="changePageSize(20)">20</button>
-          <button type="button" :class="{ active: pageSize === 50 }" @click="changePageSize(50)">50</button>
-          <button type="button" :class="{ active: pageSize === 100 }" @click="changePageSize(100)">100</button>
-          <span>por página</span>
-        </div>
-        <div class="page-nav">
-          <button type="button" class="ghost" :disabled="currentPage === 1" @click="setPage(currentPage - 1)">
-            Anterior
-          </button>
-          <span>Página {{ currentPage }} / {{ totalPages }}</span>
-          <button
-            type="button"
-            class="ghost"
-            :disabled="currentPage === totalPages"
-            @click="setPage(currentPage + 1)"
-          >
-            Siguiente
-          </button>
-        </div>
-      </div>
-
-      <article v-for="lp in paginatedItems" :key="lp.id" class="card">
+    <section v-else-if="(viewMode === 'list' || compact) && paginatedItems.length"
+      class="results" :class="{ 'compact-list': compact }">
+      <article v-for="lp in paginatedItems" :key="lp.id" :data-lp-id="lp.id" class="card disk-card">
         <header class="card__header">
-          <div>
-            <p class="eyebrow">{{ lp.label || '—' }} · {{ lp.catalogNumber || 'Sin catálogo' }}</p>
-            <h2>{{ lp.album || 'Álbum sin título' }}</h2>
-            <p class="muted">
+          <template v-if="compact">
+            <button type="button" class="row-toggle" :aria-expanded="showDetails(lp.id)"
+              @click="toggleRow(lp.id)">
+              <CatalogPhoto v-if="compactCover(lp)" class="row-cover" :src="compactCover(lp)" alt="" />
+              <span v-else class="row-cover no-cover" :style="iconStyle(vinylIcon)" aria-hidden="true"></span>
+              <span class="row-title">
+                <strong>{{ lp.album || 'Álbum sin título' }}</strong>
+                <span class="muted">{{ lp.artist || 'Artista no definido' }}<template v-if="lp.label"> · {{ lp.label }}</template></span>
+              </span>
+            </button>
+            <div class="row-info">
+              <span class="muted">{{ lp.year }}</span>
+              <span v-if="String(lp.locationCode ?? '').trim()" class="tag tag--location"
+                :style="locationCodeStyle(lp.locationColor)">{{ lp.locationCode }}</span>
+            </div>
+          </template>
+          <p v-else class="eyebrow">{{ lp.label || '—' }} · {{ lp.catalogNumber || 'Sin catálogo' }}</p>
+          <div class="inline-actions">
+            <button type="button" aria-label="Escuchar y grabar" :style="iconStyle(headphonesIcon)"
+              @click="router.push({ name: 'listen', params: { id: lp.id } })"></button>
+            <button type="button" :style="iconStyle(imagesIcon)"
+              :aria-label="showDetails(lp.id) && expandedMoreImages[lp.id] ? 'Ocultar más imágenes' : 'Ver más imágenes'"
+              :aria-expanded="showDetails(lp.id) && Boolean(expandedMoreImages[lp.id])" @click="toggleMoreImages(lp.id)"></button>
+            <button type="button" aria-label="Editar" :style="iconStyle(editIcon)" @click="goToEdit(lp.id)"></button>
+          </div>
+          <div v-if="showDetails(lp.id)" class="disk-title">
+            <p v-if="compact" class="muted">{{ lp.country || 'País no indicado' }} · {{ lp.catalogNumber || 'Sin catálogo' }}</p>
+            <h2 v-if="!compact">{{ lp.album || 'Álbum sin título' }}</h2>
+            <p v-if="!compact" class="muted">
               {{ lp.artist || 'Artista no definido' }} ·
               {{ lp.country || 'País no indicado' }}
               <span v-if="lp.year"> · {{ lp.year }}</span>
@@ -642,123 +733,95 @@ watch(searchMode, async (mode) => {
               <span v-if="lp.collectionSideInfo"> · {{ lp.collectionSideInfo }}</span>
             </p>
           </div>
-          <div class="tags">
-            <span class="tag">{{ lp.format || 'Sin formato' }}</span>
-            <span class="tag">{{ lp.vinylColor || 'Color estándar' }}</span>
-            <span class="tag">{{ lp.weight || 'Peso estándar' }}</span>
-            <span v-if="lp.isShared" class="tag">Compartido</span>
-            <span v-if="lp.locationCode" class="tag tag--location">Ubicación: {{ lp.locationCode }}</span>
+          <div v-if="showDetails(lp.id)" class="tags disk-tags">
+            <span
+              v-for="tag in diskTags(lp)"
+              :key="tag.key"
+              class="tag"
+              :class="{ 'tag--location': tag.key === 'locationCode' }"
+              :style="tag.style"
+            >{{ tag.value }}</span>
           </div>
-          <router-link :to="{ name: 'listen', params: { id: lp.id } }">Escuchar y grabar</router-link>
-          <button class="ghost" type="button" @click="goToEdit(lp.id)">Editar</button>
         </header>
 
-        <div class="grid">
-          <div class="meta">
-            <p><strong>Edición:</strong> {{ lp.edition || '—' }}</p>
-            <p><strong>Fuente:</strong> {{ lp.informationSource || '—' }}</p>
-            <p><strong>Estado tapa:</strong> {{ lp.coverState || '—' }}</p>
-            <p><strong>Estado disco:</strong> {{ lp.recordState || '—' }}</p>
-            <p><strong>Creado:</strong> {{ formatDate(lp.createdAt) }}</p>
-            <p><strong>Ubicación física:</strong> {{ lp.locationCode || '—' }}</p>
-            <p v-if="lp.locationColor"><strong>Color de ubicación:</strong> <span class="swatch" :style="{ backgroundColor: lp.locationColor }"></span> {{ lp.locationColor }}</p>
-            <p><PlayCount :lp-id="lp.id" /></p>
-            <p><strong>Código de barras / UPC:</strong> {{ lp.barcode || '—' }}</p>
-            <p><strong>Matrix / Runout:</strong> {{ lp.matrixRunout || '—' }}</p>
+        <div v-if="showDetails(lp.id)" class="disk-body">
+          <div class="disk-summary">
+            <div class="thumbs thumbs--primary" v-if="lp.coverFrontUrl || lp.coverImageUrl || lp.sideAUrl">
+              <button v-if="lp.coverFrontUrl || lp.coverImageUrl" type="button" class="thumb" @click="openImageModal(lp.coverFrontUrl || lp.coverImageUrl, 'Portada')">
+                <CatalogPhoto :src="lp.coverFrontUrl || lp.coverImageUrl" alt="Portada" />
+                <p class="eyebrow">Portada</p>
+              </button>
+              <button v-if="lp.sideAUrl" type="button" class="thumb" @click="openImageModal(lp.sideAUrl, 'Lado A')">
+                <CatalogPhoto :src="lp.sideAUrl" alt="Lado A" />
+                <p class="eyebrow">Lado A</p>
+              </button>
+            </div>
+            <div class="meta">
+              <p><strong>Edición:</strong> {{ lp.edition || '—' }}</p>
+              <p><strong>Estado tapa:</strong> {{ lp.coverState || '—' }}</p>
+              <p><strong>Estado disco:</strong> {{ lp.recordState || '—' }}</p>
+              <p><PlayCount defer :key="countRevision" :lp-id="lp.id" /></p>
+            </div>
           </div>
-          <div class="thumbs" v-if="lp.coverFrontUrl || lp.sideAUrl">
-            <button v-if="lp.coverFrontUrl" type="button" class="thumb" @click="openImageModal(lp.coverFrontUrl, 'Portada')">
-              <img :src="lp.coverFrontUrl" alt="Portada" />
-              <p class="eyebrow">Portada</p>
-            </button>
-            <button v-if="lp.sideAUrl" type="button" class="thumb" @click="openImageModal(lp.sideAUrl, 'Lado A')">
-              <img :src="lp.sideAUrl" alt="Lado A" />
-              <p class="eyebrow">Lado A</p>
-            </button>
-          </div>
-          <div class="inline-actions">
-            <button type="button" class="ghost" @click="toggleMoreImages(lp.id)">
-              {{ expandedMoreImages[lp.id] ? 'Ocultar más imágenes' : 'Ver más imágenes' }}
-            </button>
-            <span v-if="loadingMoreImages[lp.id]" class="muted">Cargando imágenes...</span>
-          </div>
-          <p v-if="moreImagesError[lp.id]" class="muted error-inline">{{ moreImagesError[lp.id] }}</p>
           <div v-if="expandedMoreImages[lp.id]" class="thumbs thumbs--extra">
             <button
-              v-for="img in extraImagesByLp[lp.id] || []"
+              v-for="img in additionalImages.get(lp.id)"
               :key="`${lp.id}-${img.label}-${img.url}`"
               type="button"
               class="thumb"
               @click="openImageModal(img.url, img.label)"
             >
-              <img :src="img.url" :alt="img.label" />
+              <CatalogPhoto :src="img.url" :alt="img.label" />
               <p class="eyebrow">{{ img.label }}</p>
             </button>
-            <p v-if="!loadingMoreImages[lp.id] && !(extraImagesByLp[lp.id] || []).length" class="muted">
+            <p v-if="!additionalImages.get(lp.id).length" class="muted">
               No hay más imágenes en este LP.
             </p>
           </div>
-          <div class="notes" v-if="lp.notes">
-            <p class="eyebrow">Notas</p>
-            <p>{{ lp.notes }}</p>
+          <div class="section-toggles">
+            <button v-for="section in diskSections(lp)" :key="section.key" type="button"
+              :aria-controls="`${section.key}-${lp.id}`"
+              :aria-expanded="openSections.has(`${section.key}-${lp.id}`)"
+              @click="toggleSection(`${section.key}-${lp.id}`)">
+              {{ section.label }}
+            </button>
           </div>
-          <div class="tracks" v-if="Array.isArray(lp.tracks) && lp.tracks.length">
-            <details>
-              <summary>Ver {{ lp.tracks.length }} tracks</summary>
-              <ol>
-                <li v-for="track in lp.tracks" :key="track.number">
-                  <div class="track-line">
-                    <span class="track-meta">
-                      <strong>{{ track.side || '—' }}</strong>
-                      <span class="dot" />
-                      <span>#{{ track.number }}</span>
-                    </span>
-                    <div class="track-title">
-                      <span>{{ track.title || 'Título desconocido' }}</span>
-                      <span class="composer">{{ track.duration || '' }}</span>
-                    </div>
-                    <span class="composer">
-                      {{ track.composer ? `Comp: ${track.composer}` : '' }}
-                    </span>
-                  </div>
+          <section v-if="openSections.has(`technical-${lp.id}`)" :id="`technical-${lp.id}`" class="disk-panel">
+            <h3>Información técnica</h3>
+            <div class="technical-fields">
+              <p><strong>Fuente:</strong> {{ lp.informationSource || '—' }}</p>
+              <p><strong>Creado:</strong> {{ formatDate(lp.createdAt) }}</p>
+              <p><strong>Código de barras / UPC:</strong> {{ lp.barcode || '—' }}</p>
+              <p><strong>Matrix / Runout:</strong> {{ lp.matrixRunout || '—' }}</p>
+            </div>
+          </section>
+          <section v-if="openSections.has(`songs-${lp.id}`) && lp.tracks?.length" :id="`songs-${lp.id}`" class="disk-panel tracks">
+            <h3>Canciones</h3>
+            <ol>
+              <li v-for="(track, index) in lp.tracks" :key="`${track.side}-${track.number}-${index}`">
+                <span class="track-meta">{{ track.side || '—' }} · {{ track.number }}</span>
+                <div>
+                  <strong>{{ track.title || 'Título desconocido' }}</strong>
+                  <p v-if="track.composer" class="muted">Comp: {{ track.composer }}</p>
                   <p v-if="track.trackNotes" class="track-notes">{{ track.trackNotes }}</p>
-                </li>
-              </ol>
-            </details>
-          </div>
+                </div>
+                <span class="muted">{{ track.duration }}</span>
+              </li>
+            </ol>
+          </section>
+          <section v-if="openSections.has(`notes-${lp.id}`) && lp.notes" :id="`notes-${lp.id}`" class="disk-panel">
+            <h3>Notas</h3>
+            <p class="disk-notes">{{ lp.notes }}</p>
+          </section>
         </div>
       </article>
     </section>
 
     <section v-else-if="(viewMode === 'cover' || viewMode === 'sideA') && displayItems.length">
-      <div class="pager">
-        <div class="page-size">
-          <span>Mostrar</span>
-          <button type="button" :class="{ active: pageSize === 10 }" @click="changePageSize(10)">10</button>
-          <button type="button" :class="{ active: pageSize === 20 }" @click="changePageSize(20)">20</button>
-          <button type="button" :class="{ active: pageSize === 50 }" @click="changePageSize(50)">50</button>
-          <button type="button" :class="{ active: pageSize === 100 }" @click="changePageSize(100)">100</button>
-          <span>por página</span>
-        </div>
-        <div class="page-nav">
-          <button type="button" class="ghost" :disabled="currentPage === 1" @click="setPage(currentPage - 1)">
-            Anterior
-          </button>
-          <span>Página {{ currentPage }} / {{ totalPages }}</span>
-          <button
-            type="button"
-            class="ghost"
-            :disabled="currentPage === totalPages"
-            @click="setPage(currentPage + 1)"
-          >
-            Siguiente
-          </button>
-        </div>
-      </div>
       <div class="gallery">
-        <article v-for="lp in displayItems" :key="lp.id" class="gallery-card" @click="openLpModal(lp)">
+        <article v-for="lp in displayItems" :key="lp.id" :data-lp-id="lp.id" class="gallery-card" @click="openLpModal(lp)">
           <div class="gallery-thumb">
-            <img
+            <CatalogPhoto
               :src="viewMode === 'cover' ? lp.coverFrontUrl || lp.coverImageUrl : lp.sideAUrl"
               :alt="lp.album || 'LP'"
             />
@@ -771,6 +834,10 @@ watch(searchMode, async (mode) => {
 
     <div v-else class="empty">
       <p v-if="loading">Cargando colección...</p>
+      <template v-else-if="term.trim() || activeFilters">
+        <p>No hay discos que coincidan con tu búsqueda y los filtros actuales.</p>
+        <button type="button" class="ghost" @click="resetFilters(); clearSearch()">Ver todos los discos</button>
+      </template>
       <p v-else>No hay LPs para mostrar todavía.</p>
     </div>
     <div v-if="showLpModal && selectedLp" class="modal-backdrop" @click.self="closeLpModal">
@@ -790,11 +857,11 @@ watch(searchMode, async (mode) => {
             <p><strong>Formato:</strong> {{ selectedLp.format || 'Sin formato' }}</p>
             <p><strong>Ubicación:</strong> {{ selectedLp.locationCode || '—' }}</p>
             <p v-if="selectedLp.locationColor"><strong>Color de ubicación:</strong> <span class="swatch" :style="{ backgroundColor: selectedLp.locationColor }"></span> {{ selectedLp.locationColor }}</p>
-            <p><PlayCount :lp-id="selectedLp.id" /></p>
+            <p><PlayCount defer :key="countRevision" :lp-id="selectedLp.id" /></p>
           </div>
           <div class="modal-images" v-if="lpImages.length">
             <article v-for="img in lpImages" :key="img.label" class="modal-img">
-              <img :src="img.url" :alt="img.label" />
+              <CatalogPhoto :src="img.url" :alt="img.label" />
               <p class="eyebrow">{{ img.label }}</p>
             </article>
           </div>
@@ -802,7 +869,7 @@ watch(searchMode, async (mode) => {
             <p class="eyebrow">Tracks ({{ selectedLp.tracks.length }})</p>
             <ol>
               <li v-for="track in selectedLp.tracks" :key="`${track.side}-${track.number}-${track.title}`">
-                <strong>{{ track.side || '—' }}</strong> #{{ track.number }} — {{ track.title }}
+                <strong>{{ track.side || '—' }}</strong> · {{ track.number }} — {{ track.title }}
                 <span class="muted">{{ track.composer }}</span>
               </li>
             </ol>
@@ -873,14 +940,16 @@ watch(searchMode, async (mode) => {
 }
 .page__header {
   display: grid;
-  gap: 1rem;
-  align-items: end;
-  margin-bottom: 1.5rem;
+  gap: .75rem;
+  margin-bottom: 1rem;
 }
-.header__intro {
+.catalog-actions, .header__intro, .catalog-tools, .page-nav, .view-switch, .search-box {
   display: flex;
-  flex-direction: column;
-  gap: 0.35rem;
+  align-items: center;
+}
+.header__intro, .catalog-tools {
+  justify-content: space-between;
+  gap: .75rem;
 }
 .header__actions {
   display: flex;
@@ -907,47 +976,6 @@ h2 {
   margin: 0;
   color: var(--muted, #6b7280);
 }
-.filters {
-  background: var(--panel-bg, rgba(255, 255, 255, 0.7));
-  border: 1px solid var(--panel-border, #e5e7eb);
-  border-radius: 14px;
-  padding: 1rem;
-  box-shadow: 0 8px 30px rgba(15, 23, 42, 0.05);
-}
-.filters label {
-  display: block;
-  font-weight: 600;
-  margin-bottom: 0.35rem;
-}
-.filters .inline {
-  display: grid;
-  gap: 0.35rem;
-  font-weight: 600;
-}
-.filters select {
-  padding: 0.55rem 0.65rem;
-  border: 1px solid var(--input-border, #d1d5db);
-  border-radius: 10px;
-}
-.filter-row {
-  display: flex;
-  gap: 0.5rem;
-  flex-wrap: wrap;
-}
-input[type='search'] {
-  flex: 1;
-  min-width: 220px;
-  padding: 0.65rem 0.75rem;
-  border: 1px solid var(--input-border, #d1d5db);
-  border-radius: 10px;
-  font-size: 1rem;
-  transition: border-color 0.2s ease, box-shadow 0.2s ease;
-}
-input[type='search']:focus {
-  outline: none;
-  border-color: #0ea5e9;
-  box-shadow: 0 0 0 4px rgba(14, 165, 233, 0.15);
-}
 button {
   border: 1px solid #0ea5e9;
   background: var(--action-bg, #0ea5e9);
@@ -967,18 +995,150 @@ button:hover {
   color: var(--brass, #0ea5e9);
   border: 1px solid var(--blue-border, #cfeefd);
 }
-.view-switch {
-  display: flex;
-  gap: 0.5rem;
-  flex-wrap: wrap;
+.page__header .tool {
+  display: inline-flex;
+  position: relative;
   align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  color: var(--brass, #0369a1);
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  transform: none;
 }
-.view-switch button {
-  padding: 0.35rem 0.65rem;
+.tool::before {
+  content: '';
+  width: 19px;
+  height: 19px;
+  background: currentColor;
+  -webkit-mask: var(--icon) center / contain no-repeat;
+  mask: var(--icon) center / contain no-repeat;
 }
-.view-switch .active {
-  background: var(--action-bg, #0ea5e9);
-  color: #fff;
+.page__header button:disabled {
+  opacity: .45;
+  cursor: default;
+  box-shadow: none;
+  transform: none;
+}
+.page__header .tool:enabled:hover {
+  background: var(--tint, #e0f2fe);
+}
+.page__header .tool:is([aria-pressed="true"], [aria-expanded="true"]) {
+  color: white;
+  background: var(--action-bg, #0369a1);
+}
+.page__header :is(button, select):focus-visible {
+  outline: 2px solid var(--brass, #0369a1);
+  outline-offset: 2px;
+}
+.tool:not(.filter-toggle):enabled:is(:hover, :focus-visible)::after {
+  content: attr(aria-label);
+  position: absolute;
+  z-index: 3;
+  top: calc(100% + 6px);
+  right: 0;
+  pointer-events: none;
+  white-space: nowrap;
+  background: var(--paper, #0f172a);
+  color: var(--page-bg, white);
+  padding: .4rem .7rem;
+  border-radius: 7px;
+  font-size: .875rem;
+}
+.catalog-search {
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: .5rem;
+}
+.search-box, .page__header select, .page__header .filter-toggle, .view-switch {
+  border: 1px solid var(--input-border, #d1d5db);
+  background: var(--input-bg, white);
+  border-radius: 12px;
+}
+.search-box {
+  flex: 1;
+  min-width: 0;
+  padding: 2px;
+}
+.search-box:focus-within {
+  border-color: var(--brass, #0369a1);
+  box-shadow: 0 0 0 3px rgb(14 165 233 / 15%);
+}
+.page__header select {
+  color: inherit;
+  font: inherit;
+  padding: .45rem;
+  cursor: pointer;
+}
+.search-box select {
+  font-size: .875rem;
+  font-weight: 600;
+  color: var(--brass, #0369a1);
+  border: none;
+  field-sizing: content;
+  max-width: 42%;
+}
+.search-box input {
+  min-width: 0;
+  flex: 1;
+  font: inherit;
+  color: inherit;
+  padding: 0 .75rem;
+  text-overflow: ellipsis;
+  background: transparent;
+  border: 0;
+  border-left: 1px solid var(--panel-border, #d1d5db);
+  outline: none;
+}
+.search-box input::-webkit-search-cancel-button { display: none; }
+.page__header .filter-toggle {
+  width: auto;
+  height: auto;
+  gap: .5rem;
+  padding: 0 1rem;
+}
+.filter-panel {
+  flex-basis: 100%;
+  display: flex;
+  align-items: end;
+  gap: .75rem;
+  flex-wrap: wrap;
+}
+.filter-panel label {
+  display: grid;
+  flex: 1 1 12rem;
+  min-width: 0;
+  gap: .25rem;
+  font-size: .9rem;
+}
+.filter-panel select { width: 100%; min-width: 0; }
+.catalog-tools {
+  flex-wrap: wrap;
+  font-size: .9rem;
+}
+.result-count {
+  font-weight: 600;
+  margin-right: auto;
+}
+.view-switch { padding: 2px; }
+.page-nav { font-variant-numeric: tabular-nums; }
+.page-nav span { white-space: nowrap; }
+@media (max-width: 560px) {
+  .page { padding-inline: 1rem; }
+  .header__intro h1 { font-size: clamp(1.25rem, 6vw, 1.6rem); }
+  .page__header .filter-toggle { padding: 0 .7rem; }
+  .filter-toggle span { display: none; }
+  .catalog-tools { gap: .4rem; }
+  .page-nav { margin-left: auto; }
+  .search-box input { padding-inline: .4rem; }
+  .search-box input::placeholder { text-overflow: ellipsis; }
+  .search-box select { padding-inline: .2rem; }
+  .search-box .tool { width: 34px; }
 }
 .results {
   display: grid;
@@ -990,32 +1150,6 @@ button:hover {
   border-radius: 16px;
   padding: 1.25rem;
   box-shadow: 0 14px 35px rgba(15, 23, 42, 0.06);
-}
-.pager {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-  margin-bottom: 0.75rem;
-}
-.page-size {
-  display: flex;
-  gap: 0.4rem;
-  align-items: center;
-  flex-wrap: wrap;
-}
-.page-size button {
-  padding: 0.3rem 0.6rem;
-}
-.page-size .active {
-  background: var(--action-bg, #0ea5e9);
-  color: #fff;
-}
-.page-nav {
-  display: flex;
-  gap: 0.5rem;
-  align-items: center;
 }
 .gallery {
   display: grid;
@@ -1046,11 +1180,147 @@ button:hover {
   border-bottom: 1px solid var(--panel-border, #f1f5f9);
   padding-bottom: 0.5rem;
 }
-button.thumb {
+.disk-card {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.disk-card .card__header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: .45rem 1rem;
+  padding-bottom: .85rem;
+}
+.disk-card .eyebrow { margin: 0; }
+.disk-title, .disk-tags { grid-column: 1 / -1; }
+.disk-title h2 { margin: 0; line-height: 1.25; }
+.disk-title .muted { margin-top: .2rem; }
+.disk-card .inline-actions { margin-block: -.4rem; }
+@media (min-width: 561px) {
+  .disk-card .inline-actions {
+    grid-area: 1 / 2 / 3 / 3;
+    align-self: start;
+  }
+  .disk-title { grid-column: 1; }
+}
+.compact-list {
+  gap: 0;
+  border: 1px solid var(--panel-border, #dfe6ef);
+  border-radius: 14px;
+  background: var(--panel-bg, white);
+}
+.compact-list .disk-card {
+  padding: .5rem .9rem;
   border: none;
-  padding: 0;
   background: transparent;
-  cursor: pointer;
+  border-radius: 0;
+  box-shadow: none;
+}
+.compact-list .disk-card + .disk-card {
+  border-top: 1px solid var(--panel-border, #e5e7eb);
+}
+.compact-list .card__header {
+  position: relative;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: .5rem 1rem;
+  padding: 0;
+  border: 0;
+}
+.compact-list .inline-actions {
+  grid-area: auto;
+  align-self: center;
+  margin: 0;
+}
+.compact-list .disk-body {
+  padding-bottom: .5rem;
+}
+.row-toggle {
+  display: flex;
+  align-items: center;
+  gap: .8rem;
+  text-align: left;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  border: none;
+  background: transparent;
+  min-width: 0;
+}
+.row-toggle:hover {
+  transform: none;
+  box-shadow: none;
+}
+.row-toggle:is(:hover, :focus-visible) strong {
+  color: var(--brass, #0369a1);
+}
+.row-toggle::before {
+  content: '';
+  width: .5rem;
+  height: .5rem;
+  flex: none;
+  border: solid var(--brass, #0369a1);
+  border-width: 0 2px 2px 0;
+  transform: rotate(-45deg);
+}
+.row-toggle[aria-expanded="true"]::before { transform: rotate(45deg); }
+.row-cover {
+  flex: none;
+  width: 54px;
+  height: 54px;
+  border-radius: 6px;
+  object-fit: cover;
+  background: var(--subtle-bg, #f1f5f9);
+}
+.no-cover {
+  display: grid;
+  place-items: center;
+}
+.no-cover::before {
+  content: '';
+  width: 68%;
+  height: 68%;
+  background: var(--muted, #64748b);
+  -webkit-mask: var(--icon) center / contain no-repeat;
+  mask: var(--icon) center / contain no-repeat;
+}
+.row-title { min-width: 0; }
+.row-title > * {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.row-toggle[aria-expanded="true"] .row-title > * { white-space: normal; }
+.row-title .muted, .row-info { font-size: .9rem; }
+.row-info {
+  display: grid;
+  grid-template-columns: 4ch 7rem;
+  align-items: center;
+  justify-items: center;
+  gap: 1rem;
+  font-variant-numeric: tabular-nums;
+}
+.row-info .tag { max-width: 100%; text-align: center; }
+.compact-list .disk-title {
+  grid-column: 1 / -1;
+  border-top: 1px solid var(--panel-border, #e5e7eb);
+  padding-top: .75rem;
+}
+@media (max-width: 700px) {
+  .compact-list .disk-card { padding: .55rem .7rem; }
+  .compact-list .card__header {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: .25rem .4rem;
+  }
+  .compact-list .row-toggle { grid-column: 1 / -1; gap: .6rem; }
+  .compact-list .inline-actions { gap: 0; margin-right: -.45rem; }
+  .row-info { display: flex; gap: .5rem; }
+  .row-info .tag { font-size: .8rem; padding: .2rem .45rem; }
+  .row-info .muted:empty { display: none; }
+  .row-cover { width: 46px; height: 46px; }
+}
+.disk-tags:empty {
+  display: none;
 }
 .tags {
   display: flex;
@@ -1073,23 +1343,76 @@ button.thumb {
 }
 .thumbs {
   display: flex;
-  gap: 0.5rem;
-  flex-wrap: wrap;
-}
-.thumbs--extra {
+  gap: .75rem;
   align-items: flex-start;
 }
+.thumbs--primary { flex: none; }
+.thumbs--extra { flex-wrap: wrap; }
+.thumbs .thumb {
+  min-width: 0;
+  max-width: calc(50% - .375rem);
+}
+.thumbs .thumb:only-child { max-width: 100%; }
 .inline-actions {
   display: flex;
+  align-self: center;
+  margin-left: auto;
   gap: 0.5rem;
-  align-items: center;
-  flex-wrap: wrap;
+}
+.inline-actions button {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--brass, #0ea5e9);
+  transform: none;
+  box-shadow: none;
+}
+.inline-actions button::before {
+  content: '';
+  width: 22px;
+  height: 22px;
+  background: currentColor;
+  -webkit-mask: var(--icon) center / contain no-repeat;
+  mask: var(--icon) center / contain no-repeat;
+}
+.inline-actions button:is(:hover, :focus-visible, [aria-expanded="true"]) {
+  background: var(--tint, #f0f9ff);
+}
+.inline-actions button:focus-visible {
+  outline: 2px solid var(--brass, #0369a1);
+  outline-offset: 2px;
+}
+.inline-actions button:is(:hover, :focus-visible)::after {
+  content: attr(aria-label);
+  position: absolute;
+  z-index: 2;
+  top: calc(100% + 8px);
+  left: 50%;
+  transform: translateX(-50%);
+  pointer-events: none;
+  white-space: nowrap;
+  background: var(--paper, #0f172a);
+  color: var(--page-bg, white);
+  padding: .4rem .7rem;
+  border-radius: 7px;
+  font-size: .875rem;
+  box-shadow: 0 4px 12px #0f172a26;
+}
+.inline-actions button:last-child::after {
+  left: auto;
+  right: 0;
+  transform: none;
 }
 .error-inline {
   color: var(--danger, #b91c1c);
 }
 .thumb {
-  width: 140px;
+  width: 148px;
   border: 1px solid var(--panel-border, #e5e7eb);
   border-radius: 12px;
   overflow: hidden;
@@ -1111,15 +1434,45 @@ button.thumb {
   text-align: center;
   color: var(--muted, #475569);
 }
-.grid {
+.disk-body {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-  gap: 1rem;
-  margin-top: 0.75rem;
+  grid-template-columns: minmax(0, 1fr);
+  gap: .85rem;
+  margin-top: 1rem;
 }
-.meta p,
-.notes p {
-  margin: 0.25rem 0;
+.disk-summary {
+  display: flex;
+  align-items: center;
+  gap: 1.5rem;
+}
+.meta, .technical-fields {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: .85rem 1rem;
+  font-size: .925rem;
+}
+.meta p, .disk-panel p { margin: 0; }
+.meta :deep(strong), .technical-fields strong {
+  display: block;
+  color: var(--muted, #526479);
+  font-size: .85rem;
+}
+.meta :deep(strong) { font-weight: 600; }
+.notes p { margin: .25rem 0; }
+@media (max-width: 880px) {
+  .disk-summary { flex-direction: column; align-items: stretch; gap: 1rem; }
+  .thumbs--primary { justify-content: center; }
+}
+@media (max-width: 560px) {
+  .disk-card { padding: .85rem; }
+  .disk-card .card__header { gap: .5rem; }
+  .disk-card .inline-actions { gap: 0; margin-right: -.5rem; }
+  .disk-tags { gap: .35rem; }
+  .disk-tags .tag { font-size: .8rem; padding: .25rem .55rem; }
+  .meta { gap: .5rem; }
+  .technical-fields { grid-template-columns: 1fr; gap: .5rem; }
 }
 .notes {
   background: var(--subtle-bg, #f8fafc);
@@ -1127,25 +1480,58 @@ button.thumb {
   border-radius: 12px;
   padding: 0.75rem 0.9rem;
 }
-.tracks details {
-  border: 1px solid var(--panel-border, #e5e7eb);
-  border-radius: 12px;
-  padding: 0.85rem 1rem;
-  background: var(--subtle-bg, #fdfdfd);
+.section-toggles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .45rem;
 }
-.tracks {
-  grid-column: 1 / -1;
+.section-toggles button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: .6rem;
+  flex: 1 0 auto;
+  padding: .6rem .8rem;
+  min-height: 44px;
+  color: var(--brass, #0369a1);
+  background: var(--subtle-bg, #f8fafc);
+  border-color: var(--panel-border, #dbe4ef);
+  font-size: .9rem;
 }
-.tracks summary {
-  cursor: pointer;
-  font-weight: 600;
-  color: var(--brass, #0ea5e9);
+.section-toggles button::before {
+  content: '';
+  width: .4rem;
+  height: .4rem;
+  border: solid currentColor;
+  border-width: 0 2px 2px 0;
+  transform: rotate(-45deg);
 }
-.tracks ol {
-  padding-left: 1.15rem;
-  margin: 0.5rem 0 0;
+.section-toggles button:is(:hover, [aria-expanded="true"]) {
+  border-color: var(--blue-border, #bae6fd);
+  background: var(--tint, #eaf6ff);
+  transform: none;
+  box-shadow: none;
+}
+.section-toggles button[aria-expanded="true"]::before { transform: rotate(45deg); }
+.disk-panel {
+  border-top: 1px solid var(--panel-border, #e5e7eb);
+  padding-top: .7rem;
+  font-size: .925rem;
+}
+.disk-panel h3 { font-size: 1rem; margin: 0 0 .5rem; }
+.disk-notes, .track-notes { white-space: pre-wrap; }
+.tracks ol { margin: 0; padding: 0; list-style: none; }
+.tracks li {
   display: grid;
-  gap: 0.4rem;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: .75rem;
+  padding: .4rem 0;
+}
+.tracks li + li { border-top: 1px solid var(--panel-border, #e5e7eb); }
+.track-meta { color: var(--brass, #0369a1); font-weight: 600; }
+@media (max-width: 480px) {
+  .section-toggles button { padding-inline: .4rem; font-size: .82rem; }
+  .section-toggles button:first-child { flex-basis: 100%; }
 }
 .collection-lps ol {
   padding-left: 1.1rem;
@@ -1158,33 +1544,6 @@ button.thumb {
   gap: 0.4rem;
   flex-wrap: wrap;
   align-items: center;
-}
-.track-line {
-  display: flex;
-  flex-direction: column;
-  gap: 0.2rem;
-}
-.track-meta {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.35rem;
-  color: var(--paper, #111827);
-}
-.dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 999px;
-  background: #9ca3af;
-  display: inline-block;
-}
-.track-title {
-  display: flex;
-  gap: 0.5rem;
-  flex-wrap: wrap;
-  color: var(--paper, #111827);
-}
-.composer {
-  color: var(--muted, #6b7280);
 }
 .track-notes {
   margin: 0.15rem 0 0;
@@ -1253,6 +1612,7 @@ button.thumb {
 }
 .modal-img img {
   width: 100%;
+  aspect-ratio: auto 1;
   border-radius: 10px;
   border: 1px solid var(--panel-border, #e5e7eb);
   object-fit: cover;

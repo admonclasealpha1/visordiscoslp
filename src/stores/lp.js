@@ -13,6 +13,7 @@ import {
 import { deleteObject, getDownloadURL, ref as storageRef, uploadBytes } from 'firebase/storage'
 import { storage } from '@/services/firebase'
 import { buildFingerprint } from '@/services/vision'
+import { catalogText, searchPredicate } from '@/services/catalogSearch'
 import { normalizeLp } from '@/services/lpFields'
 
 const SHARED_ID_PREFIX = 'shared__'
@@ -68,13 +69,6 @@ const searchIndexDoc = (lpId, { viewerUid, sourceOwnerUid } = {}) => {
   return doc(db, 'lp_search_index', `${resolvedViewerUid}_${resolvedSourceOwnerUid}_${lpId}`)
 }
 
-const normalize = (value) =>
-  (value || '')
-    .toString()
-    .toLowerCase()
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-
 const withFingerprint = (payload = {}) => {
   const fingerprint = buildFingerprint(payload)
   return fingerprint ? { ...payload, fingerprint } : payload
@@ -111,12 +105,15 @@ const mapSharedLpItem = (lpDoc = {}, pointer = {}) => {
   }
 }
 
+export const CATALOG_TTL_MS = 5 * 60 * 1000
+
 export const useLpStore = defineStore('lp', {
   state: () => ({
     items: [],
     // La búsqueda reemplaza items. El formulario necesita el catálogo sin filtrar.
     catalog: [],
     catalogUid: null,
+    catalogLoadedAt: 0,
     catalogRequest: null,
     loading: false,
   }),
@@ -127,6 +124,7 @@ export const useLpStore = defineStore('lp', {
       if (this.catalogRequest?.uid === user.uid) return this.catalogRequest.promise
       const promise = this.readAccessibleLps(user).then(records => {
         if (auth.currentUser?.uid !== user.uid || this.catalogRequest?.promise !== promise) return []
+        this.catalogLoadedAt = Date.now()
         this.catalogUid = user.uid
         this.catalog = records.slice()
         return records
@@ -171,6 +169,7 @@ export const useLpStore = defineStore('lp', {
     },
     updateCatalog(uid, id, changes) {
       if (uid !== this.catalogUid || uid !== auth.currentUser?.uid) return
+      this.catalogLoadedAt = 0
       const index = this.catalog.findIndex(item => item.id === id)
       if (changes === null) {
         if (index >= 0) this.catalog.splice(index, 1)
@@ -212,30 +211,7 @@ export const useLpStore = defineStore('lp', {
       await this.search(artist)
     },
     matchesTerm(lp, term) {
-      if (!term) return true
-      const needle = normalize(term)
-      const fields = [
-        lp.artist,
-        lp.album,
-        lp.catalogNumber,
-        lp.label,
-        lp.country,
-        lp.edition,
-        lp.informationSource,
-        lp.barcode,
-        lp.matrixRunout,
-        lp.locationCode,
-        lp.notes,
-        lp.collectionName,
-        lp.collectionSideInfo,
-        ...(Array.isArray(lp.extraImages) ? lp.extraImages.map((img) => img?.name) : []),
-      ]
-      const trackFields =
-        Array.isArray(lp.tracks) && lp.tracks.length
-          ? lp.tracks.flatMap((t) => [t.title, t.composer, t.trackNotes])
-          : []
-      const haystack = normalize([...fields, ...trackFields].filter(Boolean).join(' '))
-      return haystack.includes(needle)
+      return searchPredicate(term)(catalogText(lp))
     },
     async search(term) {
       this.loading = true
@@ -285,10 +261,16 @@ export const useLpStore = defineStore('lp', {
       this.updateCatalog(user.uid, id, null)
       await deleteDoc(searchIndexDoc(parsed.lpId))
     },
-    async deleteFileByUrl(url) {
+    async deleteFileByUrl(url, { ownerUid, lpId }) {
       if (!url) return
       try {
         const fileRef = storageRef(storage, url)
+        // Una URL de un disco compartido nunca debe borrar una foto de Mi colección.
+        const prefixes = [`users/${ownerUid}/lps/${lpId}/`, `lps/${lpId}/`]
+        if (fileRef.bucket !== storageRef(storage).bucket ||
+            !prefixes.some(prefix => fileRef.fullPath === prefix + fileRef.name)) {
+          throw new Error('La imagen no pertenece a la carpeta de este disco.')
+        }
         await deleteObject(fileRef)
       } catch (err) {
         if (err?.code === 'storage/object-not-found') return
@@ -301,7 +283,7 @@ export const useLpStore = defineStore('lp', {
       const uniqueUrls = Array.from(new Set(imageUrls.filter(Boolean)))
       if (uniqueUrls.length) {
         for (const url of uniqueUrls) {
-          await this.deleteFileByUrl(url)
+          await this.deleteFileByUrl(url, parsed)
         }
       }
       await deleteDoc(ref)
@@ -310,22 +292,23 @@ export const useLpStore = defineStore('lp', {
     },
     async removeImage(id, field, url) {
       if (!id || !field) throw new Error('Datos incompletos para eliminar imagen.')
-      const { ref } = lpDocRefFromId(id)
-      await this.deleteFileByUrl(url)
+      const { parsed, ref } = lpDocRefFromId(id)
+      await this.deleteFileByUrl(url, parsed)
       await updateDoc(ref, withTimestamps({ [field]: '' }))
     },
     async removeExtraImage(id, imageId, imageUrl) {
       if (!id || !imageId) throw new Error('Datos incompletos para eliminar imagen adicional.')
-      const { ref: lpRef } = lpDocRefFromId(id)
+      const { parsed, ref: lpRef } = lpDocRefFromId(id)
       const snap = await getDoc(lpRef)
       if (!snap.exists()) throw new Error('LP no encontrado')
       const data = snap.data() || {}
       const current = Array.isArray(data.extraImages) ? data.extraImages : []
       const next = current.filter((image) => image?.id !== imageId)
       if (imageUrl) {
-        await this.deleteFileByUrl(imageUrl)
+        await this.deleteFileByUrl(imageUrl, parsed)
       }
       await updateDoc(lpRef, withTimestamps({ extraImages: next }))
+      this.catalogLoadedAt = 0
     },
     async findDuplicates(fingerprint) {
       if (!fingerprint) return []
@@ -341,24 +324,28 @@ export const useLpStore = defineStore('lp', {
       const uid = auth.currentUser?.uid
       const { parsed, ref } = lpDocRefFromId(id)
       const updates = withTimestamps(withFingerprint(payload))
+      // Un formulario compartido puede tener permisos desactualizados.
+      if (parsed.isShared) {
+        for (const key of ['ownerUid', 'ownerEmail', 'sharedWithUids', 'sharedMembers']) delete updates[key]
+      }
       if (files.sideA) {
-        updates.sideAUrl = await this.uploadFile(`lps/${parsed.lpId}/sideA-${files.sideA.name}`, files.sideA)
+        updates.sideAUrl = await this.uploadFile(`users/${parsed.ownerUid}/lps/${parsed.lpId}/sideA-${files.sideA.name}`, files.sideA)
       }
       if (files.sideB) {
-        updates.sideBUrl = await this.uploadFile(`lps/${parsed.lpId}/sideB-${files.sideB.name}`, files.sideB)
+        updates.sideBUrl = await this.uploadFile(`users/${parsed.ownerUid}/lps/${parsed.lpId}/sideB-${files.sideB.name}`, files.sideB)
       }
       if (files.coverFront) {
         updates.coverFrontUrl = await this.uploadFile(
-          `lps/${parsed.lpId}/cover-front-${files.coverFront.name}`,
+          `users/${parsed.ownerUid}/lps/${parsed.lpId}/cover-front-${files.coverFront.name}`,
           files.coverFront
         )
       }
       if (files.coverBack) {
-        updates.coverBackUrl = await this.uploadFile(`lps/${parsed.lpId}/cover-back-${files.coverBack.name}`, files.coverBack)
+        updates.coverBackUrl = await this.uploadFile(`users/${parsed.ownerUid}/lps/${parsed.lpId}/cover-back-${files.coverBack.name}`, files.coverBack)
       }
       if (files.innerSleeve) {
         updates.innerSleeveUrl = await this.uploadFile(
-          `lps/${parsed.lpId}/inner-sleeve-${files.innerSleeve.name}`,
+          `users/${parsed.ownerUid}/lps/${parsed.lpId}/inner-sleeve-${files.innerSleeve.name}`,
           files.innerSleeve
         )
       }
@@ -368,7 +355,7 @@ export const useLpStore = defineStore('lp', {
           if (!image?.file) continue
           const imageId = image.id || `extra-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
           const imageName = (image.name || '').toString().trim()
-          const fileUrl = await this.uploadFile(`lps/${parsed.lpId}/extra-${imageId}-${image.file.name}`, image.file)
+          const fileUrl = await this.uploadFile(`users/${parsed.ownerUid}/lps/${parsed.lpId}/extra-${imageId}-${image.file.name}`, image.file)
           const idx = extraImages.findIndex((item) => item.id === imageId)
           const nextValue = { id: imageId, name: imageName, url: fileUrl }
           if (idx >= 0) {
@@ -403,26 +390,26 @@ export const useLpStore = defineStore('lp', {
       this.updateCatalog(user.uid, docRef.id, basePayload)
       const uploads = {}
       if (files.sideA) {
-        uploads.sideAUrl = await this.uploadFile(`lps/${docRef.id}/sideA-${files.sideA.name}`, files.sideA)
+        uploads.sideAUrl = await this.uploadFile(`users/${user.uid}/lps/${docRef.id}/sideA-${files.sideA.name}`, files.sideA)
       }
       if (files.sideB) {
-        uploads.sideBUrl = await this.uploadFile(`lps/${docRef.id}/sideB-${files.sideB.name}`, files.sideB)
+        uploads.sideBUrl = await this.uploadFile(`users/${user.uid}/lps/${docRef.id}/sideB-${files.sideB.name}`, files.sideB)
       }
       if (files.coverFront) {
         uploads.coverFrontUrl = await this.uploadFile(
-          `lps/${docRef.id}/cover-front-${files.coverFront.name}`,
+          `users/${user.uid}/lps/${docRef.id}/cover-front-${files.coverFront.name}`,
           files.coverFront
         )
       }
       if (files.coverBack) {
         uploads.coverBackUrl = await this.uploadFile(
-          `lps/${docRef.id}/cover-back-${files.coverBack.name}`,
+          `users/${user.uid}/lps/${docRef.id}/cover-back-${files.coverBack.name}`,
           files.coverBack
         )
       }
       if (files.innerSleeve) {
         uploads.innerSleeveUrl = await this.uploadFile(
-          `lps/${docRef.id}/inner-sleeve-${files.innerSleeve.name}`,
+          `users/${user.uid}/lps/${docRef.id}/inner-sleeve-${files.innerSleeve.name}`,
           files.innerSleeve
         )
       }
@@ -432,7 +419,7 @@ export const useLpStore = defineStore('lp', {
           if (!image?.file) continue
           const imageId = image.id || `extra-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
           const imageName = (image.name || '').toString().trim()
-          const fileUrl = await this.uploadFile(`lps/${docRef.id}/extra-${imageId}-${image.file.name}`, image.file)
+          const fileUrl = await this.uploadFile(`users/${user.uid}/lps/${docRef.id}/extra-${imageId}-${image.file.name}`, image.file)
           const idx = extraImages.findIndex((item) => item.id === imageId)
           const nextValue = { id: imageId, name: imageName, url: fileUrl }
           if (idx >= 0) {

@@ -6,18 +6,27 @@ import {
   serverTimestamp,
   where
 } from 'firebase/firestore'
+import { createPlayCountCache } from './playCountCache'
 import { db, auth } from './firebase'
 
 // IMPORTANT: this is the ONLY collection the shelf writes to.
 const PLAYS_COLLECTION = 'lp_plays'
 
-export async function getPlayCount(lpId) {
+const playCounts = createPlayCountCache(async (uid, lpId) => {
   const ref = collection(db, PLAYS_COLLECTION)
-  const uid = auth.currentUser?.uid
-  if (!uid) throw new Error('Debes iniciar sesión para consultar tus reproducciones.')
   const q = query(ref, where('playedByUid', '==', uid), where('lpId', '==', lpId))
   const snap = await getCountFromServer(q)
   return snap.data().count || 0
+})
+
+export const clearPlayCounts = playCounts.clear
+
+export async function getPlayCount(lpId) {
+  const uid = auth.currentUser?.uid
+  if (!uid) throw new Error('Debes iniciar sesión para consultar tus reproducciones.')
+  const total = await playCounts.read(uid, lpId)
+  if (uid !== auth.currentUser?.uid) throw new Error('La sesión ha cambiado.')
+  return total
 }
 
 export async function registerPlay(lp) {
@@ -32,4 +41,5 @@ export async function registerPlay(lp) {
     playedByUid: user.uid,
     playedAt: serverTimestamp()
   })
+  playCounts.invalidate(user.uid, lp.id)
 }
