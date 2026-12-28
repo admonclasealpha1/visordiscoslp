@@ -1,17 +1,31 @@
 <script setup>
-import { ref, nextTick, onBeforeUnmount } from 'vue'
+import { computed, ref, nextTick, onBeforeUnmount, watch } from 'vue'
 import { functionsBase } from '@/services/firebase'
+import CatalogControls from '@/components/CatalogControls.vue'
+import { useCatalogQuery } from '@/composables/useCatalogQuery'
+import { useLpStore } from '@/stores/lp'
+import { completeResults } from '@/services/semanticResults'
+import { locationCodeStyle } from '@/services/locationCodeStyle'
 import { useAuthStore } from '@/stores/auth'
 import { extractMetadataFromImages } from '@/services/vision'
 
 const authStore = useAuthStore()
 
 const query = ref('')
-const limit = ref(5)
+const uid = authStore.user?.uid
+const lpStore = useLpStore()
+const limit = ref(authStore.preferences.semanticLimit)
+watch(() => authStore.preferences.semanticLimit, value => { limit.value = value })
 const loading = ref(false)
 const error = ref('')
 const results = ref([])
+const visibleResults = computed(() => authStore.preferences.showShared
+  ? results.value : results.value.filter(row => !row.isShared))
+const refinement = useCatalogQuery(visibleResults, { semantic: true })
+const { filteredItems } = refinement
 const answer = ref('')
+const submitted = ref('')
+const defaults = computed(() => JSON.stringify([refinement.defaults.value, authStore.preferences.semanticLimit]))
 const previewSrc = ref('')
 const previewAlt = ref('')
 
@@ -46,7 +60,7 @@ const trackMatchesQuery = (track, result) => {
   if (matchingTracks.length) {
     return matchingTracks.some((title) => normalizeText(title) === normalizeText(track?.title))
   }
-  const queryText = normalizeText(query.value)
+  const queryText = normalizeText(submitted.value)
   if (!queryText) return false
   const haystack = `${track?.title || ''} ${track?.composer || ''}`.toLowerCase()
   return normalizeText(haystack).includes(queryText)
@@ -98,6 +112,9 @@ const dataUrlToFile = (dataUrl, filename) => {
 }
 
 const clearSearchState = () => {
+  submitted.value = ''
+  refinement.resetQuery()
+  error.value = ''
   query.value = ''
   results.value = []
   answer.value = ''
@@ -106,16 +123,14 @@ const clearSearchState = () => {
   recognitionImages.value = []
   recognitionError.value = ''
   recognitionCameraError.value = ''
-  if (typeof window !== 'undefined') {
-    sessionStorage.removeItem(STORAGE_KEY)
-  }
+  try { sessionStorage.removeItem(STORAGE_KEY) } catch { /* Almacenamiento bloqueado */ }
 }
 
 const saveState = () => {
-  if (typeof window === 'undefined') return
+  if (!uid || uid !== authStore.user?.uid || !authStore.preferences.rememberSearch) return
   const payload = {
-    ts: Date.now(),
-    query: query.value,
+    uid, ts: Date.now(), defaults: defaults.value, refinement: refinement.snapshot(),
+    query: submitted.value || query.value,
     limit: Number(limit.value) || 5,
     results: results.value,
     answer: answer.value,
@@ -130,22 +145,30 @@ const saveState = () => {
       : null,
     recognitionImages: recognitionImages.value,
   }
-  sessionStorage.setItem(STORAGE_KEY, JSON.stringify(payload))
+  try {
+    sessionStorage.setItem(STORAGE_KEY, JSON.stringify(payload))
+  } catch {
+    // Una captura grande puede superar la cuota de la pestaña.
+    try {
+      sessionStorage.setItem(STORAGE_KEY, JSON.stringify({ ...payload, recognitionImages: [] }))
+    } catch { /* Los resultados siguen disponibles en memoria. */ }
+  }
 }
 
 const restoreState = () => {
-  if (typeof window === 'undefined') return
-  const raw = sessionStorage.getItem(STORAGE_KEY)
-  if (!raw) return
+  if (!uid || !authStore.preferences.rememberSearch) return
   try {
-    const data = JSON.parse(raw)
-    if (!data?.ts || Date.now() - data.ts > STORAGE_TTL_MS) {
+    const data = JSON.parse(sessionStorage.getItem(STORAGE_KEY))
+    if (!data?.ts || uid !== data.uid || Date.now() - data.ts > STORAGE_TTL_MS) {
       sessionStorage.removeItem(STORAGE_KEY)
       return
     }
-    if (data.query) query.value = data.query
-    if (data.limit) limit.value = data.limit
-    if (data.results) results.value = data.results
+    if (data.query) submitted.value = query.value = data.query
+    if (data.defaults === defaults.value) {
+      if ([3, 5, 10].includes(data.limit)) limit.value = data.limit
+      if (data.refinement) refinement.restore(data.refinement)
+    }
+    if (Array.isArray(data.results)) results.value = data.results
     if (data.answer) answer.value = data.answer
     if (data.recognizedData) recognizedData.value = data.recognizedData
     if (Array.isArray(data.recognitionImages)) {
@@ -154,15 +177,12 @@ const restoreState = () => {
         .map((img) => dataUrlToFile(img?.dataUrl, img?.name))
         .filter(Boolean)
     }
-  } catch (err) {
-    sessionStorage.removeItem(STORAGE_KEY)
-  }
+  } catch { /* Una sesión ilegible se ignora. */ }
 }
 
 const runSearch = async (overrideQuery) => {
+  if (loading.value || !uid || uid !== authStore.user?.uid) return []
   error.value = ''
-  results.value = []
-  answer.value = ''
   if (!endpoint) {
     error.value = 'Configura VITE_SEMANTIC_SEARCH_URL en tu .env'
     return []
@@ -173,12 +193,16 @@ const runSearch = async (overrideQuery) => {
     error.value = 'Escribe una consulta.'
     return []
   }
-  query.value = searchText
+  refinement.resetQuery()
+  results.value = []
+  answer.value = ''
+  submitted.value = query.value = searchText
+  try { sessionStorage.removeItem(STORAGE_KEY) } catch { /* Almacenamiento bloqueado */ }
   loading.value = true
   try {
     const body = {
       query: searchText,
-      ownerUid: authStore.user?.uid || null,
+      ownerUid: uid,
       limit: Number(limit.value) || 5,
     }
     const res = await fetch(endpoint, {
@@ -191,8 +215,14 @@ const runSearch = async (overrideQuery) => {
       throw new Error(text || `Error HTTP ${res.status}`)
     }
     const data = await res.json()
-    answer.value = data.answer || ''
-    const resolved = data.results || data || []
+    if (uid !== authStore.user?.uid) return []
+    const rows = Array.isArray(data) ? data : data.results || []
+    const resolved = await completeResults(rows.slice(0, body.limit), {
+      uid, catalog: lpStore.catalogUid === uid ? lpStore.catalog : [],
+      fetchById: id => lpStore.fetchById(id), showShared: authStore.preferences.showShared,
+    })
+    if (uid !== authStore.user?.uid) return []
+    answer.value = data.answer || (resolved.length ? '' : 'No se encontraron discos para esta consulta.')
     results.value = resolved
     saveState()
     return resolved
@@ -350,7 +380,13 @@ const clearRecognition = () => {
   saveState()
 }
 
+function rememberResults() {
+  if (results.value.length || answer.value) saveState()
+}
+window.addEventListener('pagehide', rememberResults)
 onBeforeUnmount(() => {
+  window.removeEventListener('pagehide', rememberResults)
+  rememberResults()
   stopRecognitionCamera()
 })
 
@@ -377,7 +413,7 @@ restoreState()
         </button>
         <button
           type="button"
-          :disabled="recognitionLoading || !recognitionFiles.length"
+          :disabled="loading || recognitionLoading || !recognitionFiles.length"
           @click="runRecognitionSearch"
         >
           {{ recognitionLoading ? 'Leyendo...' : 'Detectar y buscar' }}
@@ -412,30 +448,40 @@ restoreState()
     </section>
 
     <section class="card">
-      <div class="controls">
-        <input v-model="query" type="search" placeholder="Ej: LPs con Beethoven" />
-        <select v-model="limit">
+      <form class="controls" @submit.prevent="runSearch()">
+        <input v-model="query" aria-label="Consulta semántica" :disabled="loading" type="search" placeholder="Ej: LPs con Beethoven" />
+        <select v-model="limit" aria-label="Máximo de resultados" :disabled="loading">
           <option :value="3">3</option>
           <option :value="5">5</option>
           <option :value="10">10</option>
         </select>
-        <button type="button" :disabled="loading" @click="runSearch()">
+        <button type="submit" :disabled="loading || recognitionLoading">
           {{ loading ? 'Buscando...' : 'Buscar' }}
         </button>
         <button type="button" class="ghost danger" @click="clearSearchState" :disabled="!results.length && !answer">
           Limpiar
         </button>
-      </div>
+      </form>
       <p v-if="error" class="alert error">{{ error }}</p>
     </section>
 
-    <section v-if="answer" class="card answer">
-      <p class="eyebrow">Respuesta</p>
+    <section v-if="answer && visibleResults.length === results.length" class="card answer">
+      <p class="eyebrow">Respuesta a la consulta original</p>
       <p>{{ answer }}</p>
     </section>
 
-    <section v-if="results.length" class="results">
-      <article v-for="(r, idx) in results" :key="idx" class="card">
+    <section v-if="visibleResults.length" class="results" aria-label="Resultados de la búsqueda">
+      <div class="card refine">
+        <h2>Filtrar resultados</h2>
+        <CatalogControls :query="refinement">
+          <template #count>
+            <span role="status">{{ filteredItems.length }} de {{ visibleResults.length }} {{ visibleResults.length === 1 ? 'resultado' : 'resultados' }}</span>
+          </template>
+          <button type="button" class="ghost" @click="refinement.resetQuery()">Restablecer</button>
+        </CatalogControls>
+        <p v-if="!filteredItems.length" class="muted">Ningún resultado coincide con estos filtros.</p>
+      </div>
+      <article v-for="r in filteredItems" :key="r.lpId || r.id" class="card">
         <div v-if="resultThumbs(r).length" class="result-thumbs">
           <button
             v-for="src in resultThumbs(r)"
@@ -453,7 +499,10 @@ restoreState()
         </p>
         <h2>{{ r.album || 'Álbum sin título' }}</h2>
         <p class="muted">{{ r.artist || 'Artista' }} · {{ r.country || 'País' }} · {{ r.year || '—' }}</p>
-        <p class="muted small">Ubicación: {{ r.locationCode || '—' }} · LP ID: {{ r.lpId || r.id || '—' }}</p>
+        <p class="muted small">
+          <span v-if="r.locationCode" class="code" :style="locationCodeStyle(r.locationColor)">{{ r.locationCode }}</span>
+          <span v-if="r.isShared">Compartido · </span>LP ID: {{ r.lpId || r.id || '—' }}
+        </p>
         <div v-if="Array.isArray(r.tracks) && r.tracks.length" class="tracks">
           <details>
             <summary>Ver tracks ({{ r.tracks.length }})</summary>
@@ -472,6 +521,7 @@ restoreState()
         </div>
       </article>
     </section>
+    <p v-else-if="results.length" role="status">Los resultados compartidos están ocultos en Preferencias.</p>
 
     <div v-else-if="!loading" class="empty">Sin resultados aún.</div>
 
@@ -495,7 +545,7 @@ restoreState()
   margin: 0 auto;
   padding: var(--heading-space) 1.5rem 3rem;
 }
-.page__header {
+header.page__header {
   margin-bottom: 1rem;
 }
 .eyebrow {
@@ -537,7 +587,7 @@ restoreState()
 }
 input[type='search'] {
   flex: 1;
-  min-width: 220px;
+  min-width: min(220px, 100%);
   padding: 0.65rem 0.75rem;
   border: 1px solid var(--input-border, #d1d5db);
   border-radius: 10px;
@@ -566,7 +616,12 @@ button {
   color: var(--danger, #b91c1c);
   background: var(--danger-bg, #fff5f5);
 }
+.refine h2 { font-size: 1.1rem; margin: 0 0 .6rem; }
+.refine .muted { margin: .65rem 0 0; }
+.code { padding: .15rem .45rem; border-radius: .4rem; margin-right: .4rem; }
+.results > .card { min-width: 0; overflow-wrap: anywhere; }
 .results {
+  grid-template-columns: minmax(0, 1fr);
   display: grid;
   gap: 0.75rem;
   margin-top: 1rem;

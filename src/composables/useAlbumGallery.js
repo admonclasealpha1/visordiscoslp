@@ -347,6 +347,7 @@ export function useAlbumGallery(itemsRef, opts = {}) {
   }
 
   function onKeydown(e) {
+    if (e.defaultPrevented || e.target?.closest?.('input, select, textarea, [contenteditable]')) return
     if (e.key === 'ArrowRight') { e.preventDefault(); inertia.stop(); gsap.to(scrollPosition, { value: clamp(scrollPosition.value + 1, minScroll, maxScroll.value), duration: 0.25 }); }
     if (e.key === 'ArrowLeft') { e.preventDefault(); inertia.stop(); gsap.to(scrollPosition, { value: clamp(scrollPosition.value - 1, minScroll, maxScroll.value), duration: 0.25 }); }
     if (e.key === 'Escape') selectedAlbum.value = null
@@ -362,12 +363,12 @@ export function useAlbumGallery(itemsRef, opts = {}) {
   }
   function closeDetail() { selectedAlbum.value = null }
 
-  // Keep scroll in bounds when items/filter changes
-  watch(total, (n) => {
+  // Un cambio de orden puede sustituir todos los lomos sin cambiar el total.
+  watch(itemsRef, () => {
     inertia.stop()
     gsap.killTweensOf(scrollPosition)
     window.clearTimeout(onWheel._t)
-    if (scrollPosition.value >= n) scrollPosition.value = minScroll
+    scrollPosition.value = minScroll
   })
 
   function bindWheel() {

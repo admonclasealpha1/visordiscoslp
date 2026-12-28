@@ -21,7 +21,30 @@ export function catalogText(lp, collectionName = lp.collectionName) {
   return normalizeSearch(fields.join(' '))
 }
 
+export const searchFields = {
+  lps: 'Todos los campos',
+  artist: 'Artista',
+  album: 'Álbum',
+  locationCode: 'Código físico',
+  title: 'Canción',
+  composer: 'Compositor',
+  label: 'Sello discográfico',
+  year: 'Año',
+  number: 'Número',
+  catalogNumber: 'N.º de catálogo',
+}
+
+export function searchFieldText(lp, field, collectionName) {
+  if (field === 'lps') return catalogText(lp, collectionName)
+  if (field === 'title' || field === 'composer') {
+    // Las palabras de la consulta deben coincidir en la misma pista.
+    return Array.isArray(lp.tracks) ? lp.tracks.map(track => normalizeSearch(track?.[field])) : []
+  }
+  return normalizeSearch(lp[field])
+}
+
 export function searchPredicate(term) {
   const words = normalizeSearch(term).split(/\s+/).filter(Boolean)
-  return text => words.every(word => text.includes(word))
+  const matches = text => words.every(word => text.includes(word))
+  return text => !words.length || (Array.isArray(text) ? text.some(matches) : matches(text))
 }

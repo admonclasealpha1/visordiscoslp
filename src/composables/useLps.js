@@ -1,13 +1,11 @@
-import { formats as catalogFormats } from '@/services/lpFields'
 import { computed, ref } from 'vue'
-import { presentCatalog } from '@/services/preferences'
 import { useAuthStore } from '@/stores/auth'
 import { fetchAllLps } from '../services/lpsService'
 
 export function useLps() {
   const session = useAuthStore()
   const records = ref([])
-  const items = computed(() => presentCatalog(records.value, session.preferences))
+  const items = computed(() => records.value.filter(lp => session.preferences.showShared || !lp.isShared))
   const loading = ref(false)
   const error = ref('')
   let generation = 0
@@ -34,27 +32,5 @@ export function useLps() {
     }
   }
 
-  const formats = computed(() => {
-    // Formatos unificados (el usuario normaliza la BD a estos 3)
-    const base = catalogFormats
-    const present = new Set(items.value.map(i => i.format).filter(Boolean))
-    const out = base.filter(f => present.has(f))
-    // Si aún quedan valores sin normalizar mientras se corrige la BD, los mostramos al final
-    for (const f of Array.from(present).sort((a,b)=>a.localeCompare(b,'es'))) {
-      if (!out.includes(f)) out.push(f)
-    }
-    return out
-  })
-
-  const genres = computed(() => {
-    const set = new Set(items.value.map(i => i.genre).filter(Boolean))
-    return Array.from(set).sort((a, b) => a.localeCompare(b, 'es'))
-  })
-
-  const artists = computed(() => {
-    const set = new Set(items.value.map(i => i.artist).filter(Boolean))
-    return Array.from(set).sort((a, b) => a.localeCompare(b, 'es'))
-  })
-
-  return { items, loading, error, load, formats, genres, artists }
+  return { items, loading, error, load }
 }

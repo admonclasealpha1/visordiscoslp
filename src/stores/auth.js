@@ -11,6 +11,13 @@ import { setAccountTheme, useTheme } from '@/composables/useTheme'
 import { auth, db } from '@/services/firebase'
 
 const userProfileRef = (uid) => doc(db, 'users', uid)
+function clearSearchHistory() {
+  try {
+    for (const key of ['homeViewSearchState:v1', 'shelfSearchState:v1', 'semanticSearchViewState:v1']) {
+      sessionStorage.removeItem(key)
+    }
+  } catch { /* El navegador puede bloquear el almacenamiento de sesión. */ }
+}
 const ensureUserProfile = async (user) => {
   if (!user?.uid) return
   await setDoc(
@@ -38,6 +45,7 @@ export const useAuthStore = defineStore('auth', {
     init() {
       onAuthStateChanged(auth, user => {
         if (!user || (this.preferencesUid && user.uid !== this.preferencesUid)) {
+          clearSearchHistory()
           this.profile = {}
           this.preferencesUid = ''
           this.preferences = normalizePreferences()
@@ -56,6 +64,7 @@ export const useAuthStore = defineStore('auth', {
       this.profile = snapshot.data()?.profile || {}
       const saved = snapshot.data()?.preferences
       this.preferences = normalizePreferences(saved, useTheme().preference.value)
+      if (!this.preferences.rememberSearch) clearSearchHistory()
       this.preferencesUid = user.uid
       setAccountTheme(this.preferences.theme)
     },
@@ -69,6 +78,7 @@ export const useAuthStore = defineStore('auth', {
       await setDoc(userProfileRef(uid), { preferences: patch, updatedAt: serverTimestamp() }, { merge: true })
       if (auth.currentUser?.uid !== uid || uid !== this.preferencesUid) return
       this.preferences = { ...this.preferences, ...patch }
+      if (!this.preferences.rememberSearch) clearSearchHistory()
       setAccountTheme(this.preferences.theme)
     },
     async prepareProfile() {

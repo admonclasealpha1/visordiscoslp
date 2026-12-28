@@ -2,21 +2,20 @@
 import { onMounted, onBeforeUnmount, nextTick, ref, computed, watch } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useAuthStore } from '@/stores/auth'
-import { pageSizes, presentCatalog } from '@/services/preferences'
+import { pageSizes } from '@/services/preferences'
 import { CATALOG_TTL_MS, useLpStore } from '@/stores/lp'
 import { useCollectionStore } from '@/stores/collections'
 import { useRouter, onBeforeRouteLeave } from 'vue-router'
 import { auth } from '@/services/firebase'
-import { catalogText, normalizeSearch, searchPredicate } from '@/services/catalogSearch'
+import { normalizeSearch } from '@/services/catalogSearch'
+import { useCatalogQuery } from '@/composables/useCatalogQuery'
+import CatalogControls from '@/components/CatalogControls.vue'
 import refreshIcon from 'bootstrap-icons/icons/arrow-clockwise.svg'
 import { locationCodeStyle } from '@/services/locationCodeStyle'
 import headphonesIcon from 'bootstrap-icons/icons/headphones.svg'
 import imagesIcon from 'bootstrap-icons/icons/images.svg'
 import editIcon from 'bootstrap-icons/icons/pencil-square.svg'
 import downloadIcon from 'bootstrap-icons/icons/download.svg'
-import searchIcon from 'bootstrap-icons/icons/search.svg'
-import clearIcon from 'bootstrap-icons/icons/x-lg.svg'
-import slidersIcon from 'bootstrap-icons/icons/sliders.svg'
 import compactIcon from 'bootstrap-icons/icons/view-list.svg'
 import listIcon from 'bootstrap-icons/icons/list-ul.svg'
 import gridIcon from 'bootstrap-icons/icons/grid.svg'
@@ -49,20 +48,26 @@ const lpStore = useLpStore()
 const uid = auth.currentUser?.uid
 const session = useAuthStore()
 const preferences = computed(() => session.preferences)
-const items = computed(() => lpStore.catalogUid === uid ? presentCatalog(lpStore.catalog, preferences.value) : [])
+const items = computed(() => lpStore.catalogUid === uid
+  ? lpStore.catalog.filter(lp => preferences.value.showShared || !lp.isShared) : [])
+const collectionStore = useCollectionStore()
+const { items: collectionItems, loading: collectionsLoading } = storeToRefs(collectionStore)
+const collectionMap = computed(
+  () => new Map(collectionItems.value.map((collection) => [collection.id, collection]))
+)
+const query = useCatalogQuery(items, { collectionMap })
+const {
+  sortField, descending, term, searchField, searchMode, matchesSearch,
+  filters, activeFilters, resetFilters, filteredItems,
+} = query
 const catalogDefaults = computed(() => {
-  const { view, pageSize, sortBy, showShared } = preferences.value
-  return JSON.stringify([view, pageSize, sortBy, showShared])
+  const { view, pageSize, showShared } = preferences.value
+  return JSON.stringify([view, pageSize, query.defaults.value, showShared])
 })
 const loading = ref(false)
 const loadError = ref('')
-const searchInput = ref(null)
+const controls = ref(null)
 const catalogPage = ref(null)
-const collectionStore = useCollectionStore()
-const { items: collectionItems, loading: collectionsLoading } = storeToRefs(collectionStore)
-
-const term = ref('')
-const searchMode = ref('lps')
 const router = useRouter()
 const showImageModal = ref(false)
 const modalImageSrc = ref('')
@@ -81,16 +86,6 @@ const toggleRow = id => {
 
 const showLpModal = ref(false)
 const selectedLp = ref(null)
-const selectedGenre = ref('Todos')
-const selectedSubgenre = ref('Todos')
-const filtersOpen = ref(false)
-const activeFilters = computed(() =>
-  [selectedGenre.value, selectedSubgenre.value].filter(value => value !== 'Todos').length
-)
-const resetFilters = () => {
-  selectedGenre.value = 'Todos'
-  selectedSubgenre.value = 'Todos'
-}
 const openSections = ref(new Set())
 const toggleSection = (id) => {
   if (openSections.value.has(id)) openSections.value.delete(id)
@@ -120,12 +115,11 @@ const collectionDraft = ref({
 })
 
 const saveSearchState = (position = {}) => {
-  if (!uid || auth.currentUser?.uid !== uid) return
+  if (!uid || auth.currentUser?.uid !== uid || !preferences.value.rememberSearch) return
   const payload = {
-    uid, ts: Date.now(), term: term.value, defaults: catalogDefaults.value,
-    selectedGenre: selectedGenre.value, selectedSubgenre: selectedSubgenre.value,
+    ...query.snapshot(), uid, ts: Date.now(), defaults: catalogDefaults.value,
     pageSize: pageSize.value, currentPage: currentPage.value,
-    viewMode: viewMode.value, searchMode: searchMode.value, filtersOpen: filtersOpen.value,
+    viewMode: viewMode.value,
     expandedRows: [...expandedRows.value], openSections: [...openSections.value],
     expandedImages: Object.keys(expandedMoreImages.value).filter(id => expandedMoreImages.value[id]),
     ...position,
@@ -138,18 +132,15 @@ const saveSearchState = (position = {}) => {
 }
 
 const restoreSearchState = () => {
+  if (!preferences.value.rememberSearch) return
   try {
     const data = JSON.parse(sessionStorage.getItem(STORAGE_KEY))
     if (data?.uid !== uid || !data.ts || Date.now() - data.ts > STORAGE_TTL_MS) return
     if (data.defaults !== catalogDefaults.value) return
-    term.value = data.term || ''
-    selectedGenre.value = data.selectedGenre || 'Todos'
-    selectedSubgenre.value = data.selectedSubgenre || 'Todos'
+    query.restore(data)
     pageSize.value = pageSizes.includes(data.pageSize) ? data.pageSize : preferences.value.pageSize
     currentPage.value = data.currentPage || 1
     viewMode.value = views.some(v => v.key === data.viewMode) ? data.viewMode : preferences.value.view
-    searchMode.value = data.searchMode === 'collections' ? 'collections' : 'lps'
-    filtersOpen.value = Boolean(data.filtersOpen)
     expandedRows.value = new Set(data.expandedRows || [])
     openSections.value = new Set(data.openSections || [])
     return data
@@ -213,15 +204,7 @@ onMounted(async () => {
   })
 })
 
-const handleSearch = () => {
-  currentPage.value = 1
-  searchInput.value?.blur()
-}
-
-const clearSearch = () => {
-  term.value = ''
-  searchInput.value?.focus()
-}
+const clearSearch = () => controls.value?.clearSearch()
 
 const formatDate = (value) => {
   if (!value) return '—'
@@ -347,26 +330,6 @@ const downloadCatalogCsv = async () => {
   }
 }
 
-const collectionMap = computed(
-  () => new Map(collectionItems.value.map((collection) => [collection.id, collection]))
-)
-
-const searchIndex = computed(() => {
-  const collections = collectionMap.value
-  return items.value.map(lp => catalogText(lp, collections.get(lp.collectionId)?.name))
-})
-const matchesSearch = computed(() => searchPredicate(term.value))
-const filteredItems = computed(() => {
-  const indexText = term.value.trim() ? searchIndex.value : null
-  const matches = matchesSearch.value
-  return items.value.filter((lp, index) => {
-    const g = lp.genre || 'Sin género'
-    const sg = lp.subgenre || 'Sin subgénero'
-    const genreOk = selectedGenre.value === 'Todos' || g === selectedGenre.value
-    const subOk = selectedSubgenre.value === 'Todos' || sg === selectedSubgenre.value
-    return genreOk && subOk && (!indexText || matches(indexText[index]))
-  })
-})
 const totalPages = computed(() => Math.max(1, Math.ceil(filteredItems.value.length / pageSize.value)))
 const paginatedItems = computed(() => {
   const start = (currentPage.value - 1) * pageSize.value
@@ -435,7 +398,7 @@ watch(catalogDefaults, () => {
   currentPage.value = 1
 })
 
-watch([term, selectedGenre, selectedSubgenre, searchMode], () => {
+watch([term, filters, searchField, sortField, descending], () => {
   currentPage.value = 1
 })
 watch(totalPages, pages => {
@@ -461,15 +424,6 @@ const lpImages = computed(() => {
     { label: 'Lado A', url: selectedLp.value.sideAUrl },
     { label: 'Lado B', url: selectedLp.value.sideBUrl },
   ].filter((img) => img.url)
-})
-
-const genreOptions = computed(() => {
-  const set = new Set(items.value.map((lp) => lp.genre || 'Sin género'))
-  return Array.from(set).filter((g) => g !== 'Sin género')
-})
-const subgenreOptions = computed(() => {
-  const set = new Set(items.value.map((lp) => lp.subgenre || 'Sin subgénero'))
-  return Array.from(set).filter((g) => g !== 'Sin subgénero')
 })
 
 const collectionLpsMap = computed(() => {
@@ -575,50 +529,14 @@ const saveCollection = async () => {
       </div>
 
       <p v-if="loadError" class="error-inline" role="alert">{{ loadError }}</p>
-      <form class="catalog-search" role="search" @submit.prevent="handleSearch">
-        <div class="search-box">
-          <select v-model="searchMode" aria-label="Buscar en">
-            <option value="lps">LPs</option>
-            <option value="collections">Colecciones</option>
-          </select>
-          <input id="artist" ref="searchInput" v-model="term" @keydown.esc.prevent="clearSearch" type="search" autocomplete="off"
-            :aria-label="searchMode === 'collections' ? 'Buscar colección' : 'Buscar por artista, álbum, canción o compositor'"
-            :placeholder="searchMode === 'collections' ? 'Buscar…' : 'Buscar en mi colección…'"
-            :title="searchMode === 'collections' ? 'Buscar colección' : 'Buscar por artista, álbum, canción o compositor'"
-          />
-          <button v-if="term" type="button" class="tool" aria-label="Limpiar búsqueda"
-            :style="iconStyle(clearIcon)" @click="clearSearch"></button>
-          <button type="submit" class="tool" aria-label="Buscar" :style="iconStyle(searchIcon)"></button>
-        </div>
-        <button v-if="searchMode === 'lps'" class="tool filter-toggle" type="button"
-          :style="iconStyle(slidersIcon)" :aria-expanded="filtersOpen" aria-controls="catalog-filters"
-          :aria-label="activeFilters ? 'Filtros activos (' + activeFilters + ')' : 'Filtros'"
-          @click="filtersOpen = !filtersOpen">
-          <span>Filtros</span><b v-if="activeFilters">{{ activeFilters }}</b>
-        </button>
-        <div v-show="filtersOpen && searchMode === 'lps'" class="filter-panel" id="catalog-filters">
-          <label>Género
-            <select v-model="selectedGenre">
-              <option>Todos</option>
-              <option v-for="g in genreOptions" :key="g">{{ g }}</option>
-            </select>
-          </label>
-          <label>Subgénero
-            <select v-model="selectedSubgenre">
-              <option>Todos</option>
-              <option v-for="sg in subgenreOptions" :key="sg">{{ sg }}</option>
-            </select>
-          </label>
-          <button type="button" class="ghost" :disabled="!activeFilters" @click="resetFilters">Limpiar filtros</button>
-        </div>
-      </form>
-
-      <div class="catalog-tools">
-        <span class="result-count" role="status">
-          <template v-if="loading || (searchMode === 'collections' && collectionsLoading)">Cargando…</template>
-          <template v-else-if="searchMode === 'collections'">{{ collectionStats.length }} {{ collectionStats.length === 1 ? 'colección' : 'colecciones' }}</template>
-          <template v-else>{{ filteredItems.length }} {{ filteredItems.length === 1 ? 'disco' : 'discos' }}</template>
-        </span>
+      <CatalogControls ref="controls" :query="query" @submit="currentPage = 1">
+        <template #count>
+          <span class="result-count" role="status">
+            <template v-if="loading || (searchMode === 'collections' && collectionsLoading)">Cargando…</template>
+            <template v-else-if="searchMode === 'collections'">{{ collectionStats.length }} {{ collectionStats.length === 1 ? 'colección' : 'colecciones' }}</template>
+            <template v-else>{{ filteredItems.length }} {{ filteredItems.length === 1 ? 'disco' : 'discos' }}</template>
+          </span>
+        </template>
         <button v-if="searchMode === 'collections'" type="button" class="ghost" @click="openCollectionModal()">
           Nueva colección
         </button>
@@ -640,7 +558,7 @@ const saveCollection = async () => {
               :disabled="currentPage >= totalPages" @click="setPage(currentPage + 1)"></button>
           </nav>
         </template>
-      </div>
+      </CatalogControls>
     </header>
 
     <section v-if="searchMode === 'collections'" class="results">
@@ -924,6 +842,7 @@ const saveCollection = async () => {
   </main>
 </template>
 
+<style scoped src="../assets/catalogTools.css"></style>
 <style scoped>
 .swatch {
   display: inline-block;
@@ -938,16 +857,17 @@ const saveCollection = async () => {
   margin: 0 auto;
   padding: var(--heading-space) 1.5rem 4rem;
 }
-.page__header {
+header.page__header {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: .75rem;
   margin-bottom: 1rem;
 }
-.catalog-actions, .header__intro, .catalog-tools, .page-nav, .view-switch, .search-box {
+.catalog-actions, .header__intro, .page-nav, .view-switch {
   display: flex;
   align-items: center;
 }
-.header__intro, .catalog-tools {
+.header__intro {
   justify-content: space-between;
   gap: .75rem;
 }
@@ -976,151 +896,6 @@ h2 {
   margin: 0;
   color: var(--muted, #6b7280);
 }
-button {
-  border: 1px solid #0ea5e9;
-  background: var(--action-bg, #0ea5e9);
-  color: #fff;
-  border-radius: 10px;
-  padding: 0.65rem 1rem;
-  font-weight: 600;
-  cursor: pointer;
-  transition: transform 0.15s ease, box-shadow 0.15s ease;
-}
-button:hover {
-  transform: translateY(-1px);
-  box-shadow: 0 10px 20px rgba(14, 165, 233, 0.2);
-}
-.ghost {
-  background: transparent;
-  color: var(--brass, #0ea5e9);
-  border: 1px solid var(--blue-border, #cfeefd);
-}
-.page__header .tool {
-  display: inline-flex;
-  position: relative;
-  align-items: center;
-  justify-content: center;
-  flex: none;
-  width: 40px;
-  height: 40px;
-  padding: 0;
-  color: var(--brass, #0369a1);
-  background: transparent;
-  border: 0;
-  box-shadow: none;
-  transform: none;
-}
-.tool::before {
-  content: '';
-  width: 19px;
-  height: 19px;
-  background: currentColor;
-  -webkit-mask: var(--icon) center / contain no-repeat;
-  mask: var(--icon) center / contain no-repeat;
-}
-.page__header button:disabled {
-  opacity: .45;
-  cursor: default;
-  box-shadow: none;
-  transform: none;
-}
-.page__header .tool:enabled:hover {
-  background: var(--tint, #e0f2fe);
-}
-.page__header .tool:is([aria-pressed="true"], [aria-expanded="true"]) {
-  color: white;
-  background: var(--action-bg, #0369a1);
-}
-.page__header :is(button, select):focus-visible {
-  outline: 2px solid var(--brass, #0369a1);
-  outline-offset: 2px;
-}
-.tool:not(.filter-toggle):enabled:is(:hover, :focus-visible)::after {
-  content: attr(aria-label);
-  position: absolute;
-  z-index: 3;
-  top: calc(100% + 6px);
-  right: 0;
-  pointer-events: none;
-  white-space: nowrap;
-  background: var(--paper, #0f172a);
-  color: var(--page-bg, white);
-  padding: .4rem .7rem;
-  border-radius: 7px;
-  font-size: .875rem;
-}
-.catalog-search {
-  margin: 0;
-  display: flex;
-  flex-wrap: wrap;
-  gap: .5rem;
-}
-.search-box, .page__header select, .page__header .filter-toggle, .view-switch {
-  border: 1px solid var(--input-border, #d1d5db);
-  background: var(--input-bg, white);
-  border-radius: 12px;
-}
-.search-box {
-  flex: 1;
-  min-width: 0;
-  padding: 2px;
-}
-.search-box:focus-within {
-  border-color: var(--brass, #0369a1);
-  box-shadow: 0 0 0 3px rgb(14 165 233 / 15%);
-}
-.page__header select {
-  color: inherit;
-  font: inherit;
-  padding: .45rem;
-  cursor: pointer;
-}
-.search-box select {
-  font-size: .875rem;
-  font-weight: 600;
-  color: var(--brass, #0369a1);
-  border: none;
-  field-sizing: content;
-  max-width: 42%;
-}
-.search-box input {
-  min-width: 0;
-  flex: 1;
-  font: inherit;
-  color: inherit;
-  padding: 0 .75rem;
-  text-overflow: ellipsis;
-  background: transparent;
-  border: 0;
-  border-left: 1px solid var(--panel-border, #d1d5db);
-  outline: none;
-}
-.search-box input::-webkit-search-cancel-button { display: none; }
-.page__header .filter-toggle {
-  width: auto;
-  height: auto;
-  gap: .5rem;
-  padding: 0 1rem;
-}
-.filter-panel {
-  flex-basis: 100%;
-  display: flex;
-  align-items: end;
-  gap: .75rem;
-  flex-wrap: wrap;
-}
-.filter-panel label {
-  display: grid;
-  flex: 1 1 12rem;
-  min-width: 0;
-  gap: .25rem;
-  font-size: .9rem;
-}
-.filter-panel select { width: 100%; min-width: 0; }
-.catalog-tools {
-  flex-wrap: wrap;
-  font-size: .9rem;
-}
 .result-count {
   font-weight: 600;
   margin-right: auto;
@@ -1131,14 +906,7 @@ button:hover {
 @media (max-width: 560px) {
   .page { padding-inline: 1rem; }
   .header__intro h1 { font-size: clamp(1.25rem, 6vw, 1.6rem); }
-  .page__header .filter-toggle { padding: 0 .7rem; }
-  .filter-toggle span { display: none; }
-  .catalog-tools { gap: .4rem; }
   .page-nav { margin-left: auto; }
-  .search-box input { padding-inline: .4rem; }
-  .search-box input::placeholder { text-overflow: ellipsis; }
-  .search-box select { padding-inline: .2rem; }
-  .search-box .tool { width: 34px; }
 }
 .results {
   display: grid;

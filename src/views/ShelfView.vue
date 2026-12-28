@@ -1,29 +1,32 @@
 <script setup>
-import { computed, nextTick, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import AlbumGallery3D from '../components/music/AlbumGallery3D.vue'
 import AlbumDetails from '../components/music/AlbumDetails.vue'
 import { useLps } from '../composables/useLps'
+import CatalogControls from '@/components/CatalogControls.vue'
+import { useCatalogQuery } from '@/composables/useCatalogQuery'
 import { useAuth } from '../composables/useAuth'
 
-const { items, loading, error, load, formats, genres, artists } = useLps()
+const { items, loading, error, load } = useLps()
 const { user } = useAuth()
 
-const q = ref('')
-const formatFilter = ref('Todos')
-const genreFilter = ref('Todos')
-const artistFilter = ref('Todos')
+// Las búsquedas usan las fichas originales. El visor conserva su representación 3D.
+const records = computed(() => items.value.map(item => item.raw))
+const albums = computed(() => new Map(items.value.map(item => [item.id, item])))
+const query = useCatalogQuery(records, { shelf: true })
+const { term, activeFilters, filteredItems, resetFilters } = query
+const filtered = computed(() => filteredItems.value.map(lp => albums.value.get(lp.id)))
 const selected = ref(null)
-const filtersOpen = ref(false)
+const searchOpen = ref(false)
 const searchButton = ref(null)
-const searchInput = ref(null)
-const hasFilters = computed(() =>
-  !!q.value.trim() || [formatFilter, genreFilter, artistFilter].some(filter => filter.value !== 'Todos')
-)
+const controls = ref(null)
+const gallery = ref(null)
+const hasFilters = computed(() => !!term.value.trim() || activeFilters.value > 0)
 
-async function toggleFilters() {
-  filtersOpen.value = !filtersOpen.value
+async function toggleSearch() {
+  searchOpen.value = !searchOpen.value
   await nextTick()
-  if (filtersOpen.value) searchInput.value?.focus()
+  if (searchOpen.value) controls.value?.focus()
   else searchButton.value?.focus()
 }
 
@@ -32,39 +35,41 @@ function loadActive() {
   if (owner) return load({ uid: owner.uid, email: owner.email || '' })
 }
 
-onMounted(loadActive)
+const storageKey = 'shelfSearchState:v1'
+const uid = user.value?.uid
+function rememberSearch() {
+  if (!uid || uid !== user.value?.uid || !query.preferences.value.rememberSearch) return
+  try {
+    sessionStorage.setItem(storageKey, JSON.stringify({
+      ...query.snapshot(), uid, timestamp: Date.now(), defaults: query.defaults.value,
+    }))
+  } catch { /* La búsqueda también funciona sin almacenamiento de sesión. */ }
+}
 
-const filtered = computed(() => {
-  const term = q.value.trim().toLowerCase()
-  return items.value.filter(item => {
-    if (formatFilter.value !== 'Todos' && item.format !== formatFilter.value) return false
-    if (genreFilter.value !== 'Todos' && item.genre !== genreFilter.value) return false
-    if (artistFilter.value !== 'Todos' && item.artist !== artistFilter.value) return false
-    if (term) {
-      const hay = [item.title, item.artist, item.code, item.catalogNumber, item.collectionName, item.label]
-        .join(' ').toLowerCase()
-      if (!hay.includes(term)) return false
-    }
-    return true
-  })
+onMounted(() => {
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(storageKey))
+    if (uid && query.preferences.value.rememberSearch && saved?.uid === uid && saved.defaults === query.defaults.value
+      && Date.now() - saved.timestamp < 6 * 60 * 60 * 1000) query.restore(saved)
+  } catch { /* Usar los valores iniciales. */ }
+  window.addEventListener('pagehide', rememberSearch)
+  loadActive()
+})
+onBeforeUnmount(() => {
+  window.removeEventListener('pagehide', rememberSearch)
+  rememberSearch()
 })
 
-const stats = computed(() => ({
-  total: items.value.length,
-  shown: filtered.value.length
-}))
-
 function clearFilters() {
-  q.value = ''
-  formatFilter.value = 'Todos'
-  genreFilter.value = 'Todos'
-  artistFilter.value = 'Todos'
+  term.value = ''
+  resetFilters()
 }
 
 function onSelectAlbum(item) {
   selected.value = item
 }
 function closeDetail() {
+  gallery.value?.closeDetail()
   selected.value = null
 }
 
@@ -77,34 +82,21 @@ function closeDetail() {
         <h1>Estantería 3D</h1>
       </div>
       <button ref="searchButton" type="button" class="btn btn-brass"
-        aria-controls="shelf-filters" :aria-expanded="filtersOpen" @click="toggleFilters">
-        <i class="bi" :class="filtersOpen ? 'bi-chevron-up' : 'bi-search'" aria-hidden="true"></i>
+        aria-controls="shelf-filters" :aria-expanded="searchOpen" @click="toggleSearch">
+        <i class="bi" :class="searchOpen ? 'bi-chevron-up' : 'bi-search'" aria-hidden="true"></i>
         Buscar
         <span v-if="hasFilters" class="filter-indicator"><span class="visually-hidden">Filtros activos</span></span>
       </button>
     </header>
 
-    <section v-show="filtersOpen" id="shelf-filters" class="panel-dark shelf-filters"
-      aria-label="Filtros de la colección" @keydown.esc.prevent="toggleFilters">
-      <label>Buscar
-        <input ref="searchInput" v-model="q" type="search" class="form-control" placeholder="Álbum, artista, código…">
-      </label>
-      <label>Formato
-        <select v-model="formatFilter" class="form-select">
-          <option>Todos</option><option v-for="f in formats" :key="f">{{ f }}</option>
-        </select>
-      </label>
-      <label>Género
-        <select v-model="genreFilter" class="form-select">
-          <option>Todos</option><option v-for="g in genres" :key="g">{{ g }}</option>
-        </select>
-      </label>
-      <label>Artista
-        <select v-model="artistFilter" class="form-select">
-          <option>Todos</option><option v-for="a in artists" :key="a">{{ a }}</option>
-        </select>
-      </label>
-      <button class="btn btn-outline-brass" @click="clearFilters" aria-label="Limpiar filtros">Limpiar</button>
+    <section v-show="searchOpen" id="shelf-filters" class="panel-dark shelf-filters"
+      aria-label="Filtros de la colección" @keydown.esc.prevent="toggleSearch">
+      <CatalogControls ref="controls" :query="query" shelf @submit="toggleSearch">
+        <template #count>
+          <button type="button" class="btn btn-outline-brass btn-sm" :disabled="!hasFilters"
+            @click="clearFilters">Limpiar todo</button>
+        </template>
+      </CatalogControls>
     </section>
 
     <section class="panel-dark shelf-gallery" aria-label="Discos">
@@ -114,9 +106,9 @@ function closeDetail() {
         <button class="btn btn-outline-brass" @click="loadActive()">Reintentar</button>
       </div>
       <div v-else-if="!filtered.length" class="empty-state">
-        <template v-if="stats.total">
+        <template v-if="items.length">
           <p>No hay discos que coincidan con los filtros.</p>
-          <button class="btn btn-outline-brass" @click="clearFilters">Limpiar filtros</button>
+          <button class="btn btn-outline-brass" @click="clearFilters">Ver todos los discos</button>
         </template>
         <template v-else>
           <p>Tu estantería está vacía.</p>
@@ -124,8 +116,8 @@ function closeDetail() {
         </template>
       </div>
       <template v-else>
-        <p class="shelf-count" aria-live="polite">{{ stats.shown === stats.total ? stats.total : stats.shown + ' de ' + stats.total }} {{ stats.total === 1 ? 'disco' : 'discos' }}</p>
-        <AlbumGallery3D :items="filtered" @select="onSelectAlbum" />
+        <p class="shelf-count" aria-live="polite">{{ filtered.length === items.length ? items.length : filtered.length + ' de ' + items.length }} {{ items.length === 1 ? 'disco' : 'discos' }}</p>
+        <AlbumGallery3D ref="gallery" :items="filtered" @select="onSelectAlbum" />
       </template>
     </section>
   </main>

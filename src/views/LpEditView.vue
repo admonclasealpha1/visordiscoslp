@@ -10,7 +10,7 @@ import CatalogField from '@/components/CatalogField.vue'
 import { rankedTerms } from '@/services/catalogSuggestions'
 import PlayCount from '@/components/PlayCount.vue'
 import { formats, identifyFormat, normalizeLp } from '@/services/lpFields'
-import { extractMetadataFromImages, buildFingerprint } from '@/services/vision'
+import { extractMetadataFromImages } from '@/services/vision'
 
 const route = useRoute()
 const router = useRouter()
@@ -257,7 +257,6 @@ const sharedMemberOptions = computed(() => {
   })
 })
 
-const currentFingerprint = computed(() => buildFingerprint(form))
 const uploadTarget = ref('coverFront')
 const removingImageKey = ref('')
 
@@ -1371,7 +1370,7 @@ const printLabel = () => {
       <div>
         <h1>{{ isNew ? 'Registrar LP con IA y fotos' : `Información de ${form.album || 'LP'}` }}</h1>
         <p class="muted">Catalogación asistida por IA, OCR de carátula/label y marcado físico.</p>
-        <p class="muted small">Huella actual: {{ currentFingerprint || '—' }}</p>
+        <PlayCount v-if="!isNew" class="muted small" :lp-id="lpId" />
       </div>
       <div class="actions">
         <button class="ghost" type="button" @click="goBack">Volver</button>
@@ -1417,7 +1416,7 @@ const printLabel = () => {
               Sube una foto de la carátula o del label. El modelo extrae metadatos y sugiere un código físico.
             </p>
           </div>
-            <div class="recognition-controls">
+          <div class="recognition-controls">
             <button type="button" class="ghost" :disabled="recognitionCameraActive" @click="startRecognitionCamera">
               {{ recognitionCameraActive ? 'Cámara activa' : 'Usar cámara' }}
             </button>
@@ -1503,7 +1502,7 @@ const printLabel = () => {
         </div>
 
         <div v-if="duplicateMatches.length" class="duplicates">
-          <p class="eyebrow">Posibles duplicados (huella {{ recognizedData?.fingerprint || currentFingerprint || '—' }})</p>
+          <p class="eyebrow">Posibles duplicados</p>
           <p class="muted small">Si ya existe, ábrelo para evitar capturar dos veces.</p>
           <div class="duplicate-list">
             <button
@@ -1670,67 +1669,87 @@ const printLabel = () => {
           <span>{{ sectionsOpen.general ? '▲' : '▼' }}</span>
         </header>
         <div v-if="sectionsOpen.general" class="grid">
-          <label>
+          <label class="short">
             <span>Número</span>
             <input v-model="form.number" type="text" placeholder="Ej: 001" />
           </label>
           <label>
+            <span>Número de catálogo</span>
+            <input v-model="form.catalogNumber" type="text" placeholder="ADS-2" />
+          </label>
+          <label class="album">
             <span>Álbum</span>
             <input v-model="form.album" type="text" placeholder="Ej: 50 Great Music Treasures" />
           </label>
-          <CatalogField v-model="form.artist" field="artist" label="Artista"
+          <CatalogField class="artist" v-model="form.artist" field="artist" label="Artista"
             placeholder="Ej: Various Artists" :options="suggestions.artist" />
+          <CatalogField class="wide" v-model="form.label" field="label" label="Label"
+            placeholder="All Disc" :options="suggestions.label" />
+          <CatalogField v-model="form.country" field="country" label="País"
+            placeholder="Estados Unidos" :options="suggestions.country" />
+          <label class="short">
+            <span>Año</span>
+            <input v-model="form.year" type="text" placeholder="1964" />
+          </label>
           <label>
-            <span>Número de catálogo</span>
-            <input v-model="form.catalogNumber" type="text" placeholder="ADS-2" />
+            <span>Formato</span>
+            <select v-model="form.format">
+              <option value="" disabled>Selecciona</option>
+              <option v-if="form.format && !formats.includes(form.format)" :value="form.format" disabled>
+                {{ form.format }} (formato anterior)
+              </option>
+              <option v-for="format in formats" :key="format" :value="format">{{ format }}</option>
+            </select>
+          </label>
+          <label>
+            <span>Velocidad (RPM)</span>
+            <input v-model="form.rpm" type="text" placeholder="33" />
+          </label>
+          <label>
+            <span>Edición</span>
+            <input v-model="form.edition" type="text" placeholder="Stereo 33..." />
+          </label>
+          <label>
+            <span>Peso</span>
+            <input v-model="form.weight" type="text" placeholder="Standard" />
+          </label>
+          <CatalogField v-model="form.vinylColor" field="vinylColor" label="Color vinilo"
+            placeholder="Negro" :options="suggestions.vinylColor" />
+          <label class="paired">
+            <span>Género</span>
+            <div class="inline-field">
+              <select v-model="form.genre">
+                <option value="">—</option>
+                <option v-for="g in genreOptions" :key="g" :value="g">{{ g }}</option>
+              </select>
+              <input v-model="form.genre" @blur="form.genre = form.genre.trimEnd()" type="text" placeholder="Nuevo género" />
+            </div>
+          </label>
+          <label class="paired">
+            <span>Subgénero</span>
+            <div class="inline-field">
+              <select v-model="form.subgenre">
+                <option value="">—</option>
+                <option v-for="sg in subgenreOptions" :key="sg" :value="sg">{{ sg }}</option>
+              </select>
+              <input v-model="form.subgenre" @blur="form.subgenre = form.subgenre.trimEnd()" type="text" placeholder="Nuevo subgénero" />
+            </div>
+          </label>
+          <CatalogField v-model="form.coverState" field="coverState" label="Estado tapa"
+            placeholder="Bueno" :options="suggestions.coverState" />
+          <label>
+            <span>Estado disco</span>
+            <input v-model="form.recordState" type="text" placeholder="VG+" />
           </label>
           <label>
             <span>ID original</span>
             <input v-model="form.originalId" type="text" placeholder="LP032" />
           </label>
-          <CatalogField v-model="form.label" field="label" label="Label"
-            placeholder="All Disc" :options="suggestions.label" />
-          <label v-if="!isNew" class="full">
-            <span>Compartido con</span>
-            <div class="tag-list" v-if="sharedMemberOptions.length > 1">
-              <span v-for="member in sharedMemberOptions.slice(1)" :key="member.uid" class="tag">
-                {{ member.email }}
-              </span>
-            </div>
-            <p v-else class="muted small">Este LP aún no está compartido.</p>
-          </label>
-          <label v-if="!isNew">
-            <span>Quién lo tiene actualmente</span>
-            <select v-model="form.currentHolderUid">
-              <option v-for="member in sharedMemberOptions" :key="member.uid" :value="member.uid">
-                {{ member.email }}
-              </option>
-            </select>
-          </label>
-          <label class="full">
-            <span>Colección</span>
-            <div class="inline-field">
-              <select v-model="form.collectionId">
-                <option value="">Sin colección</option>
-                <option v-for="c in collectionItems" :key="c.id" :value="c.id">{{ c.name }}</option>
-              </select>
-              <button type="button" class="ghost" @click="openCollectionModal">Crear colección</button>
-            </div>
-            <p v-if="collectionsLoading" class="muted small">Cargando colecciones...</p>
-          </label>
-          <label v-if="form.collectionId">
-            <span># Disco / Volumen</span>
-            <input v-model="form.collectionDiscNumber" type="text" placeholder="Ej: 2 o Vol. 3" />
-          </label>
-          <label v-if="form.collectionId">
-            <span>Referencia de lados</span>
-            <input v-model="form.collectionSideInfo" type="text" placeholder="Ej: Lado 3-4 o A/B" />
-          </label>
           <label>
             <span>Fuente de información</span>
             <input v-model="form.informationSource" type="text" placeholder="label_..." />
           </label>
-          <label>
+          <label class="paired">
             <span>Código físico / ubicación</span>
             <div class="inline-field">
               <input v-model="form.locationCode" type="text" placeholder="Ej: BAR-001 o Estante A1-03" />
@@ -1739,7 +1758,7 @@ const printLabel = () => {
             </div>
             <p class="muted small">Siguiente número sugerido: {{ sequenceNumber }}</p>
           </label>
-          <div>
+          <div class="paired">
             <label for="location-color">Color de ubicación</label>
             <div class="inline-field">
               <input id="location-color" type="color" :value="form.locationColor || '#000000'"
@@ -1763,8 +1782,7 @@ const printLabel = () => {
               </button>
             </div>
           </div>
-          <PlayCount :lp-id="lpId" />
-          <label>
+          <label class="paired">
             <span>Código de barras / UPC</span>
             <div class="inline-field">
               <input v-model="form.barcode" type="text" placeholder="UPC o EAN" />
@@ -1779,69 +1797,49 @@ const printLabel = () => {
               <p class="muted small">Apunta el código para capturarlo.</p>
             </div>
           </label>
-          <label>
+          <label class="paired">
             <span>Matrix / Runout</span>
             <input v-model="form.matrixRunout" type="text" placeholder="Grabado en el surco" />
           </label>
-          <CatalogField v-model="form.country" field="country" label="País"
-            placeholder="Estados Unidos" :options="suggestions.country" />
-          <label>
-            <span>Año</span>
-            <input v-model="form.year" type="text" placeholder="1964" />
-          </label>
-          <label>
-            <span>Formato</span>
-            <select v-model="form.format">
-              <option value="" disabled>Selecciona el formato</option>
-              <option v-if="form.format && !formats.includes(form.format)" :value="form.format" disabled>
-                {{ form.format }} (formato anterior)
-              </option>
-              <option v-for="format in formats" :key="format" :value="format">{{ format }}</option>
-            </select>
-          </label>
-          <label>
-            <span>Velocidad (RPM)</span>
-            <input v-model="form.rpm" type="text" placeholder="33" />
-          </label>
-          <label>
-            <span>Género</span>
+          <label class="paired">
+            <span>Colección</span>
             <div class="inline-field">
-              <select v-model="form.genre">
-                <option value="">—</option>
-                <option v-for="g in genreOptions" :key="g" :value="g">{{ g }}</option>
+              <select v-model="form.collectionId">
+                <option value="">Sin colección</option>
+                <option v-for="c in collectionItems" :key="c.id" :value="c.id">{{ c.name }}</option>
               </select>
-              <input v-model="form.genre" @blur="form.genre = form.genre.trimEnd()" type="text" placeholder="Nuevo género" />
+              <button type="button" class="ghost" @click="openCollectionModal">Crear colección</button>
             </div>
+            <p v-if="collectionsLoading" class="muted small">Cargando colecciones...</p>
           </label>
-          <label>
-            <span>Subgénero</span>
-            <div class="inline-field">
-              <select v-model="form.subgenre">
-                <option value="">—</option>
-                <option v-for="sg in subgenreOptions" :key="sg" :value="sg">{{ sg }}</option>
-              </select>
-              <input v-model="form.subgenre" @blur="form.subgenre = form.subgenre.trimEnd()" type="text" placeholder="Nuevo subgénero" />
-            </div>
+          <label v-if="form.collectionId">
+            <span># Disco / Volumen</span>
+            <input v-model="form.collectionDiscNumber" type="text" placeholder="Ej: 2 o Vol. 3" />
           </label>
-          <label>
-            <span>Edición</span>
-            <input v-model="form.edition" type="text" placeholder="Stereo 33..." />
+          <label v-if="form.collectionId">
+            <span>Referencia de lados</span>
+            <input v-model="form.collectionSideInfo" type="text" placeholder="Ej: Lado 3-4 o A/B" />
           </label>
-          <CatalogField v-model="form.vinylColor" field="vinylColor" label="Color vinilo"
-            placeholder="Negro" :options="suggestions.vinylColor" />
-          <label>
-            <span>Peso</span>
-            <input v-model="form.weight" type="text" placeholder="Standard" />
-          </label>
-          <CatalogField v-model="form.coverState" field="coverState" label="Estado tapa"
-            placeholder="Bueno" :options="suggestions.coverState" />
-          <label>
-            <span>Estado disco</span>
-            <input v-model="form.recordState" type="text" placeholder="VG+" />
-          </label>
-          <label class="full">
+          <label class="paired" :class="{ full: form.collectionId }">
             <span>Notas</span>
-            <textarea v-model="form.notes" rows="3" placeholder="Notas adicionales" />
+            <textarea v-model="form.notes" rows="2" placeholder="Notas adicionales" />
+          </label>
+          <label v-if="!isNew" class="paired">
+            <span>Compartido con</span>
+            <div class="tag-list" v-if="sharedMemberOptions.length > 1">
+              <span v-for="member in sharedMemberOptions.slice(1)" :key="member.uid" class="tag">
+                {{ member.email }}
+              </span>
+            </div>
+            <p v-else class="muted small">Este LP aún no está compartido.</p>
+          </label>
+          <label v-if="!isNew" class="paired">
+            <span>Quién lo tiene actualmente</span>
+            <select v-model="form.currentHolderUid">
+              <option v-for="member in sharedMemberOptions" :key="member.uid" :value="member.uid">
+                {{ member.email }}
+              </option>
+            </select>
           </label>
         </div>
       </div>
@@ -2080,9 +2078,9 @@ const printLabel = () => {
 
 <style scoped>
 .page {
-  max-width: 1080px;
+  max-width: 1240px;
   margin: 0 auto;
-  padding: var(--heading-space) 1.5rem 3rem;
+  padding: var(--heading-space) clamp(.65rem, 2vw, 1.5rem) 1.5rem;
 }
 select {
   border: 1px solid var(--input-border, #d1d5db);
@@ -2091,10 +2089,14 @@ select {
   font-size: 1rem;
   background: var(--input-bg, #fff);
 }
+.page__header > div:first-child {
+  flex: 1 1 24rem;
+  min-width: 0;
+}
 .page__header {
   display: flex;
   justify-content: space-between;
-  gap: 1rem;
+  gap: .65rem;
   flex-wrap: wrap;
   align-items: flex-start;
 }
@@ -2153,8 +2155,9 @@ button:hover:not(:disabled) {
 }
 .layout {
   display: grid;
-  gap: 1rem;
-  margin-top: 1.5rem;
+  grid-template-columns: minmax(0, 1fr);
+  gap: .65rem;
+  margin-top: .85rem;
 }
 .card {
   background: var(--panel-bg, #ffffff);
@@ -2164,16 +2167,25 @@ button:hover:not(:disabled) {
   box-shadow: 0 14px 35px rgba(15, 23, 42, 0.06);
 }
 .card--collapsible {
-  padding: 0.75rem 0.75rem 0.4rem;
+  padding: .3rem clamp(.7rem, 1.5vw, 1.1rem);
+}
+.card__toggle h2, .recognition-header h2 {
+  font-size: 1.1rem;
+  margin: 0;
+}
+.card__toggle > span {
+  font-size: .8rem;
+  color: var(--muted, #64748b);
 }
 .card__toggle {
   display: flex;
   justify-content: space-between;
   align-items: center;
   cursor: pointer;
-  padding: 0.25rem 0.25rem 0.25rem 0.5rem;
+  min-height: 44px;
 }
 .card.accent {
+  padding: .75rem 1rem;
   background: var(--tint, #f0f9ff);
   border-color: var(--blue-border, #bae6fd);
 }
@@ -2188,7 +2200,7 @@ button:hover:not(:disabled) {
 .recognition-header {
   display: flex;
   justify-content: space-between;
-  gap: 1rem;
+  gap: .35rem 1rem;
   flex-wrap: wrap;
   align-items: center;
 }
@@ -2435,9 +2447,52 @@ button:hover:not(:disabled) {
 }
 .grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
-  gap: 0.75rem;
-  margin-top: 1rem;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: .65rem .85rem;
+  padding: .25rem 0 .75rem;
+}
+.grid > * {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.grid > .paired {
+  grid-column: 1 / -1;
+}
+.grid :is(input, select, textarea) {
+  min-width: 0;
+  max-width: 100%;
+}
+.grid .inline-field :is(input[type="text"], select) {
+  flex: 1 1 8rem;
+}
+.grid .inline-field button {
+  padding-inline: .65rem;
+}
+.grid textarea {
+  resize: vertical;
+}
+@media (min-width: 740px) {
+  .grid {
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+  }
+  .grid > * { grid-column: span 3; }
+  .grid > .paired { grid-column: span 6; }
+  .grid > .full { grid-column: 1 / -1; }
+}
+@media (min-width: 960px) {
+  .grid > .short { grid-column: span 2; }
+  .grid > :is(.album, .wide) { grid-column: span 4; }
+}
+@media (max-width: 959px) {
+  .grid { gap: .55rem .6rem; }
+  .grid > label > span:first-child { font-size: .875rem; }
+  .grid .inline-field button { padding-inline: .5rem; }
+}
+@media (max-width: 640px) {
+  .page__header > div:first-child { flex: none; width: 100%; }
+  .page__header h1 { font-size: 1.45rem; }
+  .grid > :is(.album, .artist) { grid-column: 1 / -1; }
 }
 label {
   display: flex;
@@ -2451,7 +2506,7 @@ label {
   flex-wrap: wrap;
   align-items: center;
   gap: .55rem;
-  margin: .65rem 0;
+  margin: .4rem 0 0;
 }
 .location-palette .location-swatch {
   width: 1.8rem;

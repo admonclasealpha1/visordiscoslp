@@ -1,0 +1,84 @@
+button {
+  border: 1px solid #0ea5e9;
+  background: var(--action-bg, #0ea5e9);
+  color: #fff;
+  border-radius: 10px;
+  padding: 0.65rem 1rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+button:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 10px 20px rgba(14, 165, 233, 0.2);
+}
+.ghost {
+  background: transparent;
+  color: var(--brass, #0ea5e9);
+  border: 1px solid var(--blue-border, #cfeefd);
+}
+.page__header .tool {
+  display: inline-flex;
+  position: relative;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  color: var(--brass, #0369a1);
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  transform: none;
+}
+.tool::before {
+  content: '';
+  width: 19px;
+  height: 19px;
+  background: currentColor;
+  -webkit-mask: var(--icon) center / contain no-repeat;
+  mask: var(--icon) center / contain no-repeat;
+}
+.page__header button:disabled {
+  opacity: .45;
+  cursor: default;
+  box-shadow: none;
+  transform: none;
+}
+.page__header .tool:enabled:hover {
+  background: var(--tint, #e0f2fe);
+}
+.page__header .tool:is([aria-pressed="true"], [aria-expanded="true"]) {
+  color: white;
+  background: var(--action-bg, #0369a1);
+}
+.page__header :is(button, select):focus-visible {
+  outline: 2px solid var(--brass, #0369a1);
+  outline-offset: 2px;
+}
+.tool:not(.filter-toggle):enabled:is(:hover, :focus-visible)::after {
+  content: attr(aria-label);
+  position: absolute;
+  z-index: 3;
+  top: calc(100% + 6px);
+  right: 0;
+  pointer-events: none;
+  white-space: nowrap;
+  background: var(--paper, #0f172a);
+  color: var(--page-bg, white);
+  padding: .4rem .7rem;
+  border-radius: 7px;
+  font-size: .875rem;
+}
+.page__header select, .view-switch {
+  border: 1px solid var(--input-border, #d1d5db);
+  background: var(--input-bg, white);
+  border-radius: 12px;
+}
+.page__header select {
+  color: inherit;
+  font: inherit;
+  padding: .45rem;
+  cursor: pointer;
+}

@@ -1,7 +1,8 @@
 <script setup>
 import { computed, onMounted, ref } from 'vue'
+import { searchFields } from '@/services/catalogSearch'
 import { useAuthStore } from '@/stores/auth'
-import { startPages, catalogViews, sortFields, pageSizes, themes } from '@/services/preferences'
+import { startPages, catalogViews, listSortFields, pageSizes, themes } from '@/services/preferences'
 
 const props = defineProps({ uid: { type: String, required: true } })
 const emit = defineEmits(['close'])
@@ -86,17 +87,47 @@ onMounted(() => {
         </label>
       </fieldset>
       <fieldset :disabled="saving">
-        <legend>Organización de la colección</legend>
-        <label class="wide">Orden en LPs y Estantería 3D
-          <select v-model="draft.sortBy" name="sortBy">
-            <option v-for="(label, key) in sortFields" :key="key" :value="key">{{ label }}</option>
+        <legend>Búsqueda y orden</legend>
+        <label class="wide">Buscar por defecto en
+          <select v-model="draft.searchField" name="searchField">
+            <option v-for="(label, key) in searchFields" :key="key" :value="key">{{ label }}</option>
           </select>
         </label>
+        <label>Ordenar por
+          <select v-model="draft.sortBy" name="sortBy">
+            <option v-for="(label, key) in listSortFields" :key="key" :value="key">{{ label }}</option>
+          </select>
+        </label>
+        <label>Dirección
+          <select v-model="draft.descending" name="descending">
+            <option :value="false">Ascendente</option>
+            <option :value="true">Descendente</option>
+          </select>
+        </label>
+        <label class="wide shared">
+          <input v-model="draft.rememberSearch" type="checkbox" name="rememberSearch" />
+          Recordar búsquedas, filtros y orden en esta pestaña
+        </label>
+        <small class="wide">Cada vista conserva su última selección hasta 6 horas. El texto de búsqueda y los filtros no se sincronizan con otros dispositivos.</small>
         <label class="wide shared">
           <input v-model="draft.showShared" type="checkbox" name="showShared" />
           Mostrar discos compartidos conmigo
         </label>
-        <small class="wide">Se aplica a LPs, Estantería 3D y Mi colección. Puedes volver a mostrarlos en cualquier momento.</small>
+        <small class="wide">Se aplica a LPs, Estantería 3D, Mi colección y los resultados de búsqueda.</small>
+      </fieldset>
+      <fieldset :disabled="saving">
+        <legend>Búsqueda semántica</legend>
+        <label>Orden inicial
+          <select v-model="draft.semanticOrder" name="semanticOrder">
+            <option value="relevance">Relevancia</option>
+            <option value="catalog">El del catálogo</option>
+          </select>
+        </label>
+        <label>Máximo de resultados
+          <select v-model="draft.semanticLimit" name="semanticLimit">
+            <option v-for="n in [3, 5, 10]" :key="n" :value="n">{{ n }}</option>
+          </select>
+        </label>
       </fieldset>
       <p v-if="success" role="status">Preferencias guardadas. La vista inicial se aplicará al volver a abrir DiscoLP.</p>
       <footer>
